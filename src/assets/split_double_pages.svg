@@ -1,20 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="64" height="64">
   <!--
-    mode_double_pages brackets with a wider spine gap so fit_contain-sized
-    dots (r=52) clear the arms; top/bottom dots sit on the border midlines.
+    mode_double_pages outer frame with a continuous top/bottom edge;
+    solid spine replaced by 3 fit_contain-style dots.
   -->
   <path
     fill="#2c2c2c"
-    d="M420 56.88888853H147.91111147A91.02222187 91.02222187 0 0 0 56.88888853 147.91111147V876.08888853A91.02222187 91.02222187 0 0 0 147.91111147 967.11111147H420V876.08888853H147.91111147V147.91111147H420Z"
+    fill-rule="evenodd"
+    d="M876.08888853 56.88888853a91.02222187 91.02222187 0 0 1 91.02222294 91.02222294v728.17777706a91.02222187 91.02222187 0 0 1-91.02222294 91.02222294H147.91111147a91.02222187 91.02222187 0 0 1-91.02222294-91.02222294V147.91111147a91.02222187 91.02222187 0 0 1 91.02222294-91.02222294zM876.08888853 147.91111147H147.91111147v728.17777706H876.08888853z"
   />
-  <path
-    fill="#2c2c2c"
-    d="M604 56.88888853H876.08888853A91.02222187 91.02222187 0 0 1 967.11111147 147.91111147V876.08888853A91.02222187 91.02222187 0 0 1 876.08888853 967.11111147H604V876.08888853H876.08888853V147.91111147H604Z"
-  />
-  <circle cx="512" cy="102.4" r="52" fill="#2c2c2c"/>
-  <circle cx="512" cy="307.2" r="52" fill="#2c2c2c"/>
+  <circle cx="512" cy="316" r="52" fill="#2c2c2c"/>
   <circle cx="512" cy="512" r="52" fill="#2c2c2c"/>
-  <circle cx="512" cy="716.8" r="52" fill="#2c2c2c"/>
-  <circle cx="512" cy="921.6" r="52" fill="#2c2c2c"/>
+  <circle cx="512" cy="708" r="52" fill="#2c2c2c"/>
 </svg>
