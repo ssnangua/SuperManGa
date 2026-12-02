@@ -631,9 +631,14 @@ watch(ocrEnabled, (on) => {
   opacity: 1;
 }
 
-.scroll-view .strip .page-bitmap {
+.scroll-view .strip .page-bitmap.base {
   object-fit: contain;
   object-position: center top;
+}
+
+/* Overlay bitmaps are painted for the strip box — don't contain-letterbox them. */
+.scroll-view .strip .page-bitmap.overlay {
+  object-fit: fill;
 }
 
 .page-stage .slot.rotate-guide .page-media,

@@ -1,0 +1,12 @@
+[package]
+name = "bench-resample-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "bench-resample-native"
+path = "src/main.rs"
+
+[dependencies]
+# none — read raw RGBA dumps from the JS bench

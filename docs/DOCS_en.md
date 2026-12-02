@@ -306,8 +306,12 @@ SuperManGa/
 | [`scripts/bundle-data.mjs`](../scripts/bundle-data.mjs) | Every runtime + model → `tools/pack-data/data/SuperManGaData.zip` (prefers local pack-data; missing packs fall back to Release tag `data`) |
 | [`scripts/check-i18n.mjs`](../scripts/check-i18n.mjs) | Ensure locale key parity in `src/i18n.ts` and scan for undeclared `$t` / `t(` keys |
 | [`scripts/sync-version.mjs`](../scripts/sync-version.mjs) | Copy `package.json` version to Cargo.toml, Cargo.lock, tauri.conf, and README; runs from `npm version` |
+| [`scripts/build-resample-wasm.mjs`](../scripts/build-resample-wasm.mjs) | Build `crates/resample-wasm` (`wasm-pack` / `simd128`) into `src/lib/render/resample_wasm/`; `npm run build:resample-wasm` |
+| [`scripts/bench-resample.mts`](../scripts/bench-resample.mts) | Time the JS resample kernel; write `.bench-out/*.rgba` for WASM / native comparison (see §4.C) |
+| [`scripts/bench-resample-wasm.mts`](../scripts/bench-resample-wasm.mts) | Median WASM vs JS timings on the same raw buffer |
+| [`scripts/bench-resample-native`](../scripts/bench-resample-native) | Native Rust timings for the same algorithm (kernel ceiling without IPC) |
 
-Common npm scripts: `dev`, `fetch:pdfium`, `build:win`, `build:mac`, `build:linux`, `bundle:data`, `sync-version`, `preview`.
+Common npm scripts: `dev`, `fetch:pdfium`, `build:resample-wasm`, `build:win`, `build:mac`, `build:linux`, `bundle:data`, `sync-version`, `preview`.
 
 ---
 
@@ -401,7 +405,63 @@ Bookmarks are read/written by Rust `load_bookmarks` / `save_bookmarks` / `delete
 
 ---
 
-### C) Neural upscaling (Neural SR)
+### C) Image resampling (classic / Anime4K)
+
+The Image menu offers **CSS interpolation**, **classic resample**, **Anime4K**, and **neural upscaling**. Classic resample and Anime4K run in frontend memory onto a canvas overlay — **no disk cache** (unlike neural results under `upscaled/`).
+
+| Profile | Implementation | Notes |
+|---|---|---|
+| `nearest` / `bilinear` | `<img>` + CSS `image-rendering` | No worker |
+| `average` / `averageSharpWeak` / `averageSharpStrong` / `bicubic` / `lanczos` | WASM (`simd128`) via Web Worker | Traditional-reader look; sharp variants sharpen after area-average; neighbor prefetch |
+| `anime4kWeak` / `anime4kStrong` | WebGL (`Anime4kPresenter`) | Neighbor prefetch |
+| `neural:…` | Tauri + ONNX | See next section |
+
+```mermaid
+flowchart LR
+  PM[PageMedia] --> DE[displayEnhance priority queue]
+  DE --> WA[resample.worker]
+  WA --> WASM[resample-wasm<br/>Rust / wasm-bindgen / simd128]
+  WASM --> BM[ImageBitmap memory cache]
+  BM --> CV[canvas overlay]
+  PM --> IMG[base img shows original first]
+  CV --> HIDE[hide base once overlay is ready]
+```
+
+**Pipeline** ([`src/lib/render/`](../src/lib/render/)):
+
+1. `PageMedia` measures the display box (page `fill`; scroll `contain-top`) and enqueues through `displayEnhance` (current before next/prev). Classic and Anime4K both prefetch neighbors after the current page is ready.
+2. The worker runs WASM only ([`crates/resample-wasm`](../crates/resample-wasm/)); there is no JS-kernel fallback — a missing `.wasm` should fail loudly.
+3. **Area-average**: repeated 2× box pyramid toward the target, then an integer-bin final step; sharp profiles add a sharpen pass. **bicubic / Lanczos-3**: limited 2× pre-shrink, then a separable kernel.
+4. Why WASM instead of native Tauri Rust: pixels already live in frontend `ImageData`; an `invoke` round-trip copies full RGBA across processes and usually eats any kernel win. Neural SR is the path that belongs in Rust (ONNX + on-disk cache).
+5. **UX**: show the decoded original first, then cover with the overlay; hide the base once the overlay is ready (transparent sources / scroll `contain-top` letterboxing would otherwise stack). Scrubbing cancels via `cancelDisplayEnhance` on warm/unmount (queued jobs drop; one in-flight WASM call may still finish, then discard).
+6. **Cache**: key is `profile|src|objectFit|dpr|layout(page|scroll)`; lookups check size and aspect. Switching reading mode clears the cache. Scroll strips need the global `.page-rotate` rules in `styles.css` (do not keep them only on `PageView`, or scroll measures the wrong box after unmount).
+
+**Build & benches**:
+
+- Frontend artifact: `npm run build:resample-wasm` → `src/lib/render/resample_wasm/` (needs local `wasm-pack` and `wasm32-unknown-unknown`). `tauri build` / Release CI `beforeBuildCommand` runs this automatically; you may commit `src/lib/render/resample_wasm/` so local `vite` works without a rebuild — crate `pkg/` / `target/` stay gitignored.
+- JS reference kernel is bench-only: [`scripts/lib/resample-js.ts`](../scripts/lib/resample-js.ts)
+- In-app `resample.ts` keeps only `ResampleKind` and `imageToImageData`
+
+Timing scripts (outputs under `scripts/.bench-out/`, gitignored):
+
+```bash
+# 1) JS kernel: decode sample → several target sizes → write sample.rgba / manga-ish.rgba / js-summary.json
+npx tsx scripts/bench-resample.mts [imagePath] [runs=25]
+
+# 2) Build WASM, then compare WASM vs JS (default: .bench-out/sample.rgba → width 1920)
+npm run build:resample-wasm
+npx tsx scripts/bench-resample-wasm.mts
+
+# 3) Same algorithm, native Rust (default: sample.rgba, contain into 1920×1080, 30 runs)
+cargo run --release --manifest-path scripts/bench-resample-native/Cargo.toml -- \
+  scripts/.bench-out/sample.rgba [boxW=1920] [boxH=1080] [runs=30]
+```
+
+Related: `displayEnhance.ts`, `resample.worker.ts`, `resampleAsync.ts`, `PageMedia.vue`, `PageView.vue` / `ScrollView.vue`.
+
+---
+
+### D) Neural upscaling (Neural SR)
 
 Download ORT and model packs on demand → `neural_upscale` inference → write into `upscaled/` → frontend reads WebP via the `neural` protocol.
 
@@ -430,7 +490,7 @@ Protocol origin: `http://neural.localhost` on Windows/Android, `neural://localho
 
 ---
 
-### D) OCR + translation pipeline
+### E) OCR + translation pipeline
 
 ```mermaid
 flowchart LR
@@ -451,7 +511,7 @@ Commands: `ocr_translate_page`, `cancel_ocr_translate`, `translate_text_cmd`.
 
 ---
 
-### E) Settings & SuperManGaData layout
+### F) Settings & SuperManGaData layout
 
 **Release default root:**  
 - Windows: `<exe_dir>/SuperManGaData` (falls back to OS app data if not writable)  
@@ -477,7 +537,7 @@ SuperManGaData/
 
 ---
 
-### F) Update check (primary instance only)
+### G) Update check (primary instance only)
 
 ```mermaid
 sequenceDiagram

@@ -11,8 +11,17 @@ import {
   type RenderProfile,
 } from "../lib/render/profile";
 import { Anime4kPresenter } from "../lib/render/anime4k";
-import { imageToImageData, type ResampleKind } from "../lib/render/resample";
-import { resampleImageDataAsync } from "../lib/render/resampleAsync";
+import {
+  ENHANCE_PRIORITY_CURRENT,
+  ENHANCE_PRIORITY_NEXT,
+  ENHANCE_PRIORITY_PREV,
+  canDisplayEnhance,
+  cancelDisplayEnhance,
+  displayEnhanceKey,
+  getDisplayEnhance,
+  prefetchDisplayEnhance,
+  requestDisplayEnhance,
+} from "../lib/render/displayEnhance";
 import {
   NEURAL_PRIORITY_CURRENT,
   NEURAL_PRIORITY_NEXT,
@@ -51,12 +60,14 @@ const props = defineProps<{
   /** page-stage fill vs scroll contain-top */
   objectFit?: "fill" | "contain-top";
   pending?: boolean;
-  /** Neighbor page URLs for neural prefetch (current → next → prev). */
+  /** Neighbor page URLs for neural / classic / Anime4K prefetch (current → next → prev). */
   prefetchNextSrc?: string;
   prefetchPrevSrc?: string;
   /** Explicit neighbor physical indexes (double-page spreads may skip ±1). */
   prefetchNextIndex?: number;
   prefetchPrevIndex?: number;
+  /** False while warm / off-layout — cancel pending enhance so scrubbing does not backlog WASM. */
+  active?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -169,14 +180,6 @@ const upscaledSrc = computed(() => {
   return key ? neuralResultUrl(key) : "";
 });
 
-function classicKind(profile: RenderProfile): ResampleKind {
-  if (profile === "bicubic") return "bicubic";
-  if (profile === "lanczos") return "lanczos";
-  if (profile === "averageSharpWeak") return "averageSharpWeak";
-  if (profile === "averageSharpStrong") return "averageSharpStrong";
-  return "average";
-}
-
 function sourceSize(image: HTMLImageElement | ImageBitmap) {
   if ("naturalWidth" in image) {
     return { width: image.naturalWidth, height: image.naturalHeight };
@@ -193,6 +196,25 @@ function paintSize() {
   const width = Math.max(0, Math.round(el.clientWidth * scaleX * dpr));
   const height = Math.max(0, Math.round(el.clientHeight * dpr));
   return { width, height, dpr };
+}
+
+/** Last enhance cache key requested by this slot (size is not part of the key). */
+let lastEnhanceKey = "";
+
+function cancelOwnEnhance() {
+  if (lastEnhanceKey) {
+    cancelDisplayEnhance(lastEnhanceKey);
+    lastEnhanceKey = "";
+    return;
+  }
+  if (!canDisplayEnhance(props.profile)) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  // Key ignores canvas size — placeholders are enough to rebuild it.
+  cancelDisplayEnhance(
+    displayEnhanceKey(
+      enhanceRequest(props.src, 16, 16, dpr, ENHANCE_PRIORITY_CURRENT, true),
+    ),
+  );
 }
 
 function reportNatural(fullW: number, fullH: number) {
@@ -249,6 +271,20 @@ function paintSizeStillCurrent(width: number, height: number): boolean {
   return now.width === width && now.height === height;
 }
 
+/** Scroll strips should match source aspect; skip enhance until layout catches up. */
+function paintAspectPlausible(
+  width: number,
+  height: number,
+  naturalW: number,
+  naturalH: number,
+): boolean {
+  if (props.objectFit !== "contain-top") return true;
+  if (width < 16 || height < 16 || naturalW < 1 || naturalH < 1) return false;
+  const want = naturalW / naturalH;
+  const got = width / height;
+  return Math.abs(got - want) / want <= 0.12;
+}
+
 function revealOverlayIfCurrent(width: number, height: number) {
   if (!paintSizeStillCurrent(width, height)) {
     scheduleRetry();
@@ -287,6 +323,90 @@ function scheduleNeuralPrefetch(assetId: string) {
       });
     }
   }
+}
+
+function enhanceRequest(
+  src: string,
+  width: number,
+  height: number,
+  dpr: number,
+  priority: number,
+  exactSize = false,
+) {
+  return {
+    src,
+    profile: props.profile,
+    canvasWidth: width,
+    canvasHeight: height,
+    objectFit: (props.objectFit === "contain-top" ? "contain-top" : "fill") as "fill" | "contain-top",
+    dpr,
+    priority,
+    exactSize,
+    layout: (settings.readingMode === "scroll" ? "scroll" : "page") as "page" | "scroll",
+  };
+}
+
+/** Neighbor warm-up for classic resample / Anime4K (current → next → prev). */
+function scheduleEnhancePrefetch(width: number, height: number, dpr: number) {
+  if (!canDisplayEnhance(props.profile)) return;
+  if (width < 16 || height < 16) return;
+  if (scrollDefersHeavy()) return;
+
+  if (props.prefetchNextSrc) {
+    prefetchDisplayEnhance(
+      enhanceRequest(props.prefetchNextSrc, width, height, dpr, ENHANCE_PRIORITY_NEXT),
+    );
+  }
+  if (props.prefetchPrevSrc) {
+    prefetchDisplayEnhance(
+      enhanceRequest(props.prefetchPrevSrc, width, height, dpr, ENHANCE_PRIORITY_PREV),
+    );
+  }
+}
+
+function blitEnhanceFrame(
+  ctx: CanvasRenderingContext2D,
+  frame: ImageBitmap,
+  width: number,
+  height: number,
+) {
+  ctx.clearRect(0, 0, width, height);
+  if (frame.width === width && frame.height === height) {
+    ctx.drawImage(frame, 0, 0);
+    return;
+  }
+  // 1px layout rounding: stretch rather than flash a decode-sized miss.
+  ctx.drawImage(frame, 0, 0, width, height);
+}
+
+/**
+ * Sync cache hit path: blit pre-enhanced frame and show overlay without waiting
+ * on decode / worker. Used on warm→visible so the base <img> never flashes.
+ */
+function blitCachedEnhanceAt(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  dpr: number,
+): boolean {
+  if (!canDisplayEnhance(props.profile) || width < 16 || height < 16) return false;
+  if (scrollDefersHeavy()) return false;
+  const key = displayEnhanceKey(
+    enhanceRequest(props.src, width, height, dpr, ENHANCE_PRIORITY_CURRENT, true),
+  );
+  const frame = getDisplayEnhance(key, width, height);
+  if (!frame) return false;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+  blitEnhanceFrame(ctx, frame, width, height);
+  deferredClassicPreview = false;
+  deferredAnime4kPreview = false;
+  revealOverlay();
+  return true;
 }
 
 async function loadSourceBitmap(): Promise<HTMLImageElement | ImageBitmap> {
@@ -423,6 +543,28 @@ async function redraw() {
     scheduleRetry();
     return;
   }
+
+  // Cache hit before decode: avoid original→enhanced flash on page turns.
+  if (
+    canDisplayEnhance(props.profile)
+    && width >= 16
+    && height >= 16
+    && blitCachedEnhanceAt(canvas, width, height, dpr)
+  ) {
+    scheduleEnhancePrefetch(width, height, dpr);
+    void ensureSource()
+      .then((image) => {
+        if (gen !== drawGen || skipAlgorithm.value) return;
+        const natural = sourceSize(image);
+        reportNatural(natural.width, natural.height);
+        syncMediaBox();
+      })
+      .catch((error) => {
+        if (gen !== drawGen || isDetachedImageError(error) || isAnimatedImageSkip(error)) return;
+      });
+    return;
+  }
+
   try {
     const image = await ensureSource();
     if (gen !== drawGen) return;
@@ -436,75 +578,35 @@ async function redraw() {
     reportNatural(natural.width, natural.height);
     syncMediaBox();
 
-    if (mode.value === "anime4k" && isAnime4kProfile(props.profile)) {
+    if (
+      (mode.value === "anime4k" && isAnime4kProfile(props.profile))
+      || needsCanvas2d(props.profile)
+    ) {
       const preview = width < 16 || height < 16;
-      const deferAnime4k = scrollDefersHeavy();
-      if (preview || deferAnime4k) {
-        if (deferAnime4k) deferredAnime4kPreview = true;
+      const deferHeavy = scrollDefersHeavy();
+      const isAnime = mode.value === "anime4k" && isAnime4kProfile(props.profile);
+
+      const ctx = canvas.getContext("2d", { willReadFrequently: !isAnime });
+      if (!ctx) return;
+
+      const ensureCanvasSize = () => {
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width;
           canvas.height = height;
         }
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          if (props.objectFit === "contain-top") {
-            drawContainTop(ctx, image, width, height, natural.width, natural.height);
-          } else {
-            ctx.clearRect(0, 0, width, height);
-            ctx.drawImage(image, 0, 0, width, height);
-          }
-        }
-        // Tiny warm slots stay overlay-hidden so a 2px bitmap is never CSS-stretched on reveal.
-        if (!preview) revealOverlayIfCurrent(width, height);
-        return;
-      }
-      const strength = props.profile as Anime4kProfile;
-      if (!anime4k || anime4k.currentProfile !== strength) {
-        anime4k?.dispose();
-        anime4k = new Anime4kPresenter(strength);
-      }
-      await afterPaint();
-      if (gen !== drawGen) return;
-      if (!paintSizeStillCurrent(width, height)) {
-        scheduleRetry();
-        return;
-      }
-      deferredAnime4kPreview = false;
-      anime4k.draw(
-        image,
-        canvas,
-        width,
-        height,
-        props.objectFit === "contain-top" ? "contain-top" : "fill",
-        dpr,
-      );
-      if (gen !== drawGen) return;
-      revealOverlayIfCurrent(width, height);
-      return;
-    }
+      };
 
-    anime4k?.dispose();
-    anime4k = null;
-    // Assigning width/height clears the bitmap; keep the previous frame while resampling.
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-
-    // Warm/offscreen slots are ~2px; avoid full-res ImageData kernels on every neighbor.
-    const preview = width < 16 || height < 16;
-
-    if (needsCanvas2d(props.profile)) {
       if (preview) {
+        ensureCanvasSize();
         ctx.drawImage(image, 0, 0, width, height);
-        // Do not reveal: warm 2px overlays stretch into a dark flash when the slot becomes visible.
+        // Tiny warm slots stay overlay-hidden so a 2px bitmap is never CSS-stretched on reveal.
         return;
       }
-      // During scroll motion, skip classic kernels — eye won't catch quality mid-glide.
-      if (scrollDefersHeavy()) {
-        deferredClassicPreview = true;
+
+      if (deferHeavy) {
+        ensureCanvasSize();
+        if (isAnime) deferredAnime4kPreview = true;
+        else deferredClassicPreview = true;
         if (props.objectFit === "contain-top") {
           drawContainTop(ctx, image, width, height, natural.width, natural.height);
         } else {
@@ -514,47 +616,98 @@ async function redraw() {
         revealOverlayIfCurrent(width, height);
         return;
       }
-      // Cheap drawImage first so the slot never sits on --img while bicubic/lanczos runs.
-      if (props.objectFit === "contain-top") {
-        drawContainTop(ctx, image, width, height, natural.width, natural.height);
-      } else {
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(image, 0, 0, width, height);
+
+      // Re-check cache in case a prior frame finished while we decoded.
+      if (blitCachedEnhanceAt(canvas, width, height, dpr)) {
+        scheduleEnhancePrefetch(width, height, dpr);
+        return;
       }
-      revealOverlayIfCurrent(width, height);
-      await afterPaint();
-      if (gen !== drawGen) return;
-      if (!paintSizeStillCurrent(width, height)) {
+
+      if (!paintAspectPlausible(width, height, natural.width, natural.height)) {
+        overlayReady.value = false;
         scheduleRetry();
         return;
       }
-      const src = await imageToImageData(image, natural.width, natural.height);
-      if (gen !== drawGen) return;
-      let tw = width;
-      let th = height;
-      if (props.objectFit === "contain-top") {
-        const scale = Math.min(width / natural.width, height / natural.height);
-        tw = Math.max(1, Math.round(natural.width * scale));
-        th = Math.max(1, Math.round(natural.height * scale));
-      }
-      const data = await resampleImageDataAsync(src, tw, th, classicKind(props.profile));
-      if (gen !== drawGen) return;
-      if (!paintSizeStillCurrent(width, height)) {
-        scheduleRetry();
-        return;
-      }
-      deferredClassicPreview = false;
-      // putImageData replaces the cheap preview; keep overlay visible across the swap.
-      ctx.clearRect(0, 0, width, height);
-      if (props.objectFit === "contain-top") {
-        const dx = Math.round((width - tw) / 2);
-        ctx.putImageData(data, dx, 0);
+
+      // Anime4K: cheap canvas preview while enhance runs.
+      // Classic: hide overlay so the base <img> (original) shows until resample finishes.
+      if (isAnime) {
+        ensureCanvasSize();
+        if (props.objectFit === "contain-top") {
+          drawContainTop(ctx, image, width, height, natural.width, natural.height);
+        } else {
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(image, 0, 0, width, height);
+        }
+        revealOverlayIfCurrent(width, height);
+        await afterPaint();
+        if (gen !== drawGen) return;
+        if (!paintSizeStillCurrent(width, height)) {
+          scheduleRetry();
+          return;
+        }
       } else {
-        ctx.putImageData(data, 0, 0);
+        overlayReady.value = false;
       }
-      revealOverlayIfCurrent(width, height);
+
+      const req = enhanceRequest(props.src, width, height, dpr, ENHANCE_PRIORITY_CURRENT, true);
+      lastEnhanceKey = displayEnhanceKey(req);
+      try {
+        const frame = await requestDisplayEnhance(req);
+        if (gen !== drawGen) return;
+        if (!paintSizeStillCurrent(width, height)) {
+          scheduleRetry();
+          return;
+        }
+        ensureCanvasSize();
+        blitEnhanceFrame(ctx, frame, width, height);
+        if (isAnime) deferredAnime4kPreview = false;
+        else deferredClassicPreview = false;
+        revealOverlayIfCurrent(width, height);
+        scheduleEnhancePrefetch(width, height, dpr);
+      } catch (error) {
+        if (gen !== drawGen || isDetachedImageError(error) || isAnimatedImageSkip(error)) return;
+        if (isAnime) {
+          const strength = props.profile as Anime4kProfile;
+          if (!anime4k || anime4k.currentProfile !== strength) {
+            anime4k?.dispose();
+            anime4k = new Anime4kPresenter(strength);
+          }
+          anime4k.draw(
+            image,
+            canvas,
+            width,
+            height,
+            props.objectFit === "contain-top" ? "contain-top" : "fill",
+            dpr,
+          );
+          deferredAnime4kPreview = false;
+          revealOverlayIfCurrent(width, height);
+          scheduleEnhancePrefetch(width, height, dpr);
+        } else if (needsCanvas2d(props.profile)) {
+          // Classic fallback: last resort blit of source so the slot is not empty forever.
+          ensureCanvasSize();
+          if (props.objectFit === "contain-top") {
+            drawContainTop(ctx, image, width, height, natural.width, natural.height);
+          } else {
+            ctx.clearRect(0, 0, width, height);
+            ctx.drawImage(image, 0, 0, width, height);
+          }
+          deferredClassicPreview = false;
+          revealOverlayIfCurrent(width, height);
+        }
+      }
       return;
     }
+
+    anime4k?.dispose();
+    anime4k = null;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
 
     if (props.objectFit === "contain-top") {
       drawContainTop(ctx, image, width, height, natural.width, natural.height);
@@ -611,13 +764,41 @@ onMounted(() => {
   neuralSlotTiny = (root.value?.clientWidth ?? 0) < 16;
   observer = new ResizeObserver(() => {
     syncMediaBox();
-    // Hide before CSS stretches a stale canvas bitmap into the new box.
-    if (overlayReady.value) overlayReady.value = false;
+    const wasTiny = neuralSlotTiny;
     const tiny = (root.value?.clientWidth ?? 0) < 16;
-    if (isNeuralProfile(props.profile) && neuralSlotTiny && !tiny) {
+    if (isNeuralProfile(props.profile) && wasTiny && !tiny) {
       void syncNeuralJob();
     }
     neuralSlotTiny = tiny;
+
+    // warm→visible (or resize): prefer sync cache blit so the base <img> never shows.
+    if (canDisplayEnhance(props.profile) && !tiny && canvasEl.value) {
+      const { width, height, dpr } = paintSize();
+      if (blitCachedEnhanceAt(canvasEl.value, width, height, dpr)) {
+        scheduleEnhancePrefetch(width, height, dpr);
+        // Size may still be settling on window resize; debounce a verify pass.
+        if (!wasTiny) scheduleResizeRedraw();
+        return;
+      }
+      // Size mismatch: hide before CSS stretches a stale bitmap. Same-size page
+      // turns keep the previous overlay until redraw blits the new frame.
+      const canvas = canvasEl.value;
+      if (
+        overlayReady.value
+        && (canvas.width !== width || canvas.height !== height)
+      ) {
+        overlayReady.value = false;
+      }
+      if (wasTiny) {
+        void redraw();
+        return;
+      }
+    } else if (overlayReady.value && canvasEl.value) {
+      const { width, height } = paintSize();
+      if (canvasEl.value.width !== width || canvasEl.value.height !== height) {
+        overlayReady.value = false;
+      }
+    }
     scheduleResizeRedraw();
   });
   if (root.value) observer.observe(root.value);
@@ -628,6 +809,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   drawGen += 1;
+  cancelOwnEnhance();
   neuralBusy.value = false;
   window.clearTimeout(retryTimer);
   window.clearTimeout(resizeTimer);
@@ -642,7 +824,9 @@ watch(
   () => {
     // Invalidate in-flight redraws before closing ImageBitmap (avoids detached drawImage).
     drawGen += 1;
+    cancelOwnEnhance();
     releaseSource();
+    // Show the decoded original under a hidden overlay until resample finishes.
     ready.value = false;
     overlayReady.value = false;
     neuralBusy.value = false;
@@ -651,6 +835,18 @@ watch(
     upscaledReady.value = false;
     if (useOverlay.value) void redraw();
     if (isNeuralProfile(props.profile)) void syncNeuralJob();
+  },
+);
+
+watch(
+  () => props.active,
+  (on, was) => {
+    if (on === false) {
+      drawGen += 1;
+      cancelOwnEnhance();
+      return;
+    }
+    if (was === false && useOverlay.value) void redraw();
   },
 );
 
@@ -719,6 +915,10 @@ watch(upscaledSrc, () => {
     <div class="page-media-inner">
       <img
         class="page-bitmap base"
+        :class="{
+          'base-covered':
+            (useOverlay && overlayReady) || (!!upscaledSrc && upscaledReady),
+        }"
         :src="src"
         :data-index="index"
         :alt="alt || String(index + 1)"
@@ -799,6 +999,15 @@ watch(upscaledSrc, () => {
   height: 100%;
   background: transparent;
   object-fit: fill;
+}
+
+/*
+ * contain-top canvases leave transparent letterbox; a visible base <img> underneath
+ * stacks into a shingled double-image (especially in scroll mode). Hide the base
+ * once an overlay is covering it; keep it visible while waiting for enhance.
+ */
+.page-media .page-bitmap.base.base-covered {
+  opacity: 0;
 }
 
 /* Keep decoded <img> as fallback; canvas covers it only after a frame is drawn. */

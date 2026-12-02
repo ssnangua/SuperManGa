@@ -67,3 +67,10 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+
+# Resample WASM crate build
+crates/resample-wasm/target/
+crates/resample-wasm/pkg/
+scripts/bench-resample-native/target/
+scripts/.bench-out/
+

@@ -66,12 +66,23 @@ jobs:
         with:
           targets: ${{ matrix.rust_target }}
 
+      # Classic resample WASM (beforeBuildCommand → npm run build:resample-wasm).
+      - name: Add wasm32 target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.13.1
+
       # Include matrix.os so switching runners (e.g. ubuntu-24.04-arm → 22.04-arm)
       # does not restore an incompatible target/ via prefix match (same Linux-arm64).
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: |
+            src-tauri -> target
+            crates/resample-wasm -> target
           key: ${{ matrix.os }}
 
       - name: Verify tag matches package versions

@@ -71,6 +71,7 @@ import {
   setNeuralFocus,
 } from "./lib/render/neural";
 import { syncNeuralBook } from "./lib/render/neuralBook";
+import { clearDisplayEnhanceCache } from "./lib/render/displayEnhance";
 import {
   clearAppToasts,
   notifyError,
@@ -2183,6 +2184,8 @@ export function togglePlay() {
 watch(
   () => settings.readingMode,
   (mode) => {
+    // Page/scroll paint boxes differ; drop frames so a first-paint missize cannot stick.
+    clearDisplayEnhanceCache();
     if (mode !== "scroll") {
       window.clearTimeout(scrollResampleTimer);
       scrollResampleReady.value = true;

@@ -493,6 +493,7 @@ onBeforeUnmount(() => {
               :prefetch-prev-src="slot.prefetchPrev?.src"
               :prefetch-next-index="slot.prefetchNext?.index"
               :prefetch-prev-index="slot.prefetchPrev?.index"
+              :active="!slot.warm"
               :pending="
                 !slot.warm
                   && visibleSet.has(slot.page)
@@ -519,32 +520,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
-.page-rotate {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 100cqw;
-  height: 100cqh;
-  transform: translate(-50%, -50%) rotate(var(--spin, 0deg));
-  transform-origin: center center;
-  transition: transform 0.22s ease;
-}
-
-.page-rotate.spin-snap {
-  transition: none;
-}
-
-.page-rotate.swapped {
-  width: 100cqh;
-  height: 100cqw;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page-rotate {
-    transition: none;
-  }
-}
-
 .page-stage .slot.rotate-guide .page-media,
 .page-stage .slot.rotate-guide img,
 .page-stage .slot.rotate-guide .page-bitmap,

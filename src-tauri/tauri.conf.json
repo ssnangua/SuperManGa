@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npx vite",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/fetch-pdfium.mjs && npx vue-tsc --noEmit && npx vite build",
+    "beforeBuildCommand": "node scripts/fetch-pdfium.mjs && npm run build:resample-wasm && npx vue-tsc --noEmit && npx vite build",
     "frontendDist": "../dist"
   },
   "app": {

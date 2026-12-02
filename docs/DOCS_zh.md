@@ -306,8 +306,12 @@ SuperManGa/
 | [`scripts/bundle-data.mjs`](../scripts/bundle-data.mjs) | 全部运行时 + 模型 → `tools/pack-data/data/SuperManGaData.zip`（优先本地 pack-data，缺的回退 Release tag `data`） |
 | [`scripts/check-i18n.mjs`](../scripts/check-i18n.mjs) | 检查 `src/i18n.ts` 各语言键一致，并扫描源码中未声明的 `$t` / `t(` 键 |
 | [`scripts/sync-version.mjs`](../scripts/sync-version.mjs) | 把 `package.json` 的 version 同步到 Cargo.toml、Cargo.lock、tauri.conf、README；`npm version` 会自动跑 |
+| [`scripts/build-resample-wasm.mjs`](../scripts/build-resample-wasm.mjs) | 编译 `crates/resample-wasm`（`wasm-pack` / `simd128`）到 `src/lib/render/resample_wasm/`；`npm run build:resample-wasm` |
+| [`scripts/bench-resample.mts`](../scripts/bench-resample.mts) | JS 重采样核计时；写出 `.bench-out/*.rgba` 供 WASM / native 对照（见 §4.C） |
+| [`scripts/bench-resample-wasm.mts`](../scripts/bench-resample-wasm.mts) | 同一张 raw 上对比 WASM vs JS 中位耗时 |
+| [`scripts/bench-resample-native`](../scripts/bench-resample-native) | 同算法原生 Rust 计时（对照 IPC 外的内核上限） |
 
-常用 npm scripts：`dev`、`fetch:pdfium`、`build:win`、`build:mac`、`build:linux`、`bundle:data`、`sync-version`、`preview`。
+常用 npm scripts：`dev`、`fetch:pdfium`、`build:resample-wasm`、`build:win`、`build:mac`、`build:linux`、`bundle:data`、`sync-version`、`preview`。
 
 ---
 
@@ -401,7 +405,63 @@ flowchart TD
 
 ---
 
-### C) 神经网络超分（Neural SR）
+### C) 图像重采样（经典 / Anime4K）
+
+阅读器的「图像」菜单里，有 **CSS 插值**、**经典重采样**、**Anime4K** 与 **神经网络超分**。经典重采样与 Anime4K 都在前端内存里算完再叠到 canvas 上，**不落盘**。
+
+| 配置档 | 实现 | 说明 |
+|---|---|---|
+| `nearest` / `bilinear` | `<img>` + CSS `image-rendering` | 无 worker |
+| `average` / `averageSharpWeak` / `averageSharpStrong` / `bicubic` / `lanczos` | WASM（`simd128`）经 Web Worker | 传统阅读器风格；锐化档在平均画素后再锐化；邻页预采样 |
+| `anime4kWeak` / `anime4kStrong` | WebGL（`Anime4kPresenter`） | 邻页预采样 |
+| `neural:…` | Tauri + ONNX | 见下一节 |
+
+```mermaid
+flowchart LR
+  PM[PageMedia] --> DE[displayEnhance 优先级队列]
+  DE --> WA[resample.worker]
+  WA --> WASM[resample-wasm<br/>Rust / wasm-bindgen / simd128]
+  WASM --> BM[ImageBitmap 内存缓存]
+  BM --> CV[canvas overlay]
+  PM --> IMG[base img 先显示原图]
+  CV --> HIDE[overlay 就绪后藏底图]
+```
+
+**管线要点**（[`src/lib/render/`](../src/lib/render/)）：
+
+1. `PageMedia` 量出显示盒（单双页 `fill`；滚动 `contain-top`），经 `displayEnhance` 排队（当前页优先于 next/prev）。经典与 Anime4K 都会在当前页就绪后预采样邻页。
+2. Worker 只跑 WASM（[`crates/resample-wasm`](../crates/resample-wasm/)），不回退 JS 核；打包缺 `.wasm` 会直接失败以便暴露。
+3. **平均画素**：反复 2× box 金字塔逼近目标，再整数盒终步；锐化档再卷积锐化。**bicubic / Lanczos-3**：有限 2× 预缩小后可分离核。
+4. 为何 WASM 而非 Tauri 原生 Rust：图已在前端 `ImageData` 里；走 invoke 要整幅 RGBA 跨进程拷贝，内核快一点也往往被 IPC 吃掉。神经超分才走 Rust（ONNX + 磁盘缓存）。
+5. **体验**：先显示解码原图，重采样完成再盖 overlay；overlay 就绪后藏底图（避免透明图/滚动 `contain-top` 透底叠影）。拖进度条时 warm/卸载会 `cancelDisplayEnhance`，丢掉排队任务（进行中的那一枪 WASM 仍会跑完，结果丢弃）。
+6. **缓存**：key 含 `profile|src|objectFit|dpr|layout(page|scroll)`；取缓存校验尺寸与宽高比。切换阅读模式会清空缓存。滚动条槽依赖全局 `.page-rotate`（`styles.css`），勿只放在 `PageView` 里（否则切到滚动后量错盒子）。
+
+**构建与对照**：
+
+- 前端产物：`npm run build:resample-wasm` → `src/lib/render/resample_wasm/`（需本机 `wasm-pack`、`wasm32-unknown-unknown`）。`tauri build` / Release CI 的 `beforeBuildCommand` 会自动跑；`src/lib/render/resample_wasm/` 可提交以便本地 `vite` 免编，crate 的 `pkg/` / `target/` 仍 gitignore
+- JS 参考核仅给 bench：[`scripts/lib/resample-js.ts`](../scripts/lib/resample-js.ts)
+- 应用内 `resample.ts` 只保留 `ResampleKind` 与 `imageToImageData`
+
+计时脚本（产物在 `scripts/.bench-out/`，已 gitignore）：
+
+```bash
+# 1) JS 核：解码样图 → 多档目标尺寸 → 写 sample.rgba / manga-ish.rgba / js-summary.json
+npx tsx scripts/bench-resample.mts [imagePath] [runs=25]
+
+# 2) 先编好 WASM，再对比 WASM vs JS（默认读 .bench-out/sample.rgba → 宽边 1920）
+npm run build:resample-wasm
+npx tsx scripts/bench-resample-wasm.mts
+
+# 3) 同算法原生 Rust（默认读 sample.rgba，contain 到 1920×1080，30 次）
+cargo run --release --manifest-path scripts/bench-resample-native/Cargo.toml -- \
+  scripts/.bench-out/sample.rgba [boxW=1920] [boxH=1080] [runs=30]
+```
+
+相关：`displayEnhance.ts`、`resample.worker.ts`、`resampleAsync.ts`、`PageMedia.vue`、`PageView.vue` / `ScrollView.vue`。
+
+---
+
+### D) 神经网络超分（Neural SR）
 
 按需下载 ONNX Runtime 与模型包 → `neural_upscale` 推理 → 结果写入 `upscaled/` → 前端通过 `neural` 协议读 WebP 缓存。
 
@@ -430,7 +490,7 @@ sequenceDiagram
 
 ---
 
-### D) OCR + 翻译管线
+### E) OCR + 翻译管线
 
 ```mermaid
 flowchart LR
@@ -451,7 +511,7 @@ flowchart LR
 
 ---
 
-### E) 设置与 SuperManGaData 布局
+### F) 设置与 SuperManGaData 布局
 
 **发布版默认根目录：**  
 - Windows：`<exe 目录>/SuperManGaData`（若不可写则回退 OS app data）  
@@ -477,7 +537,7 @@ SuperManGaData/
 
 ---
 
-### F) 更新检查（仅主实例）
+### G) 更新检查（仅主实例）
 
 ```mermaid
 sequenceDiagram
