@@ -34,7 +34,6 @@ type WasmApi = {
   kind_from_name: (name: string) => number;
 };
 
-let wasmApi: WasmApi | null = null;
 let wasmInit: Promise<WasmApi> | null = null;
 
 function ensureWasm(): Promise<WasmApi> {
@@ -42,7 +41,6 @@ function ensureWasm(): Promise<WasmApi> {
   wasmInit = (async () => {
     const mod = (await import("./resample_wasm/resample_wasm.js")) as unknown as WasmApi;
     await mod.default();
-    wasmApi = mod;
     return mod;
   })();
   return wasmInit;
