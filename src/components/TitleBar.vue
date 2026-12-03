@@ -84,6 +84,8 @@ import {
   showAbout,
   chromeOverlay,
   chromeTop,
+  fullscreen,
+  toggleFullscreen,
   type HistoryItem,
 } from "../reader";
 import { maskModalOpen } from "../lib/maskModal";
@@ -363,6 +365,13 @@ function closeMenus() {
   translateSub.value = null;
 }
 
+/** Fullscreen: double-click menubar blank (not menus / theme) to exit. */
+function onMenubarDblClick(event: MouseEvent) {
+  if (!fullscreen.value) return;
+  if (event.target !== event.currentTarget) return;
+  void toggleFullscreen();
+}
+
 watch(overlayShown, (shown) => {
   if (!shown) closeMenus();
 });
@@ -615,7 +624,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="menubar" :class="{ reveal: overlayShown, 'menu-open': !!open }">
+  <header
+    class="menubar"
+    :class="{ reveal: overlayShown, 'menu-open': !!open }"
+    @dblclick="onMenubarDblClick"
+  >
     <div class="menubar-leading">
       <div class="menu-slot" @mouseenter="enter('file')">
         <button
