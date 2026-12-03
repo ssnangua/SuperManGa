@@ -128,6 +128,14 @@ const localeLabels: Record<Locale, MessageKey> = {
   ko: "localeKo",
 };
 
+const uiLocaleMenuItems = computed(() =>
+  locales.map((id) => ({
+    id,
+    labelKey: localeLabels[id],
+    flag: langFlagCode(id),
+  })),
+);
+
 const classicItems: { id: ClassicProfile; label: MessageKey }[] = [
   { id: "bilinear", label: "renderBilinear" },
   { id: "nearest", label: "renderNearest" },
@@ -671,13 +679,22 @@ onBeforeUnmount(() => {
             <button type="button" @click="toggleLanguageSub"><Icon name="language" /><span class="label">{{ t('language') }}</span><span class="key"><Icon name="expand" /></span></button>
             <BarMenu v-show="languageOpen" sub>
               <button
-                v-for="item in locales"
-                :key="item"
+                v-for="item in uiLocaleMenuItems"
+                :key="item.id"
                 type="button"
                 class="choice"
-                :class="{ on: locale === item }"
-                @click="run(() => { void setLocale(item); })"
-              ><span class="mark"><Icon v-if="locale === item" name="checked" /></span><span class="label">{{ t(localeLabels[item]) }}</span></button>
+                :class="{ on: locale === item.id }"
+                @click="run(() => { void setLocale(item.id); })"
+              >
+                <span class="mark"><Icon v-if="locale === item.id" name="checked" /></span>
+                <span
+                  v-if="item.flag"
+                  class="lang-flag"
+                  :data-cc="item.flag"
+                  aria-hidden="true"
+                />
+                <span class="label">{{ t(item.labelKey) }}</span>
+              </button>
             </BarMenu>
           </div>
           <button type="button" @click="openSettings"><Icon name="setting" /><span class="label">{{ t('settings') }}</span><span class="key">{{ shortcutDisplay('settings') }}</span></button>
