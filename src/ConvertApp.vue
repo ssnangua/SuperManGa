@@ -118,8 +118,8 @@ function naturalNameCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
-function sortItemsByName() {
-  items.value.sort(
+function sortQueueItems(list: QueueItem[]) {
+  list.sort(
     (left, right) =>
       naturalNameCompare(left.name, right.name) || naturalNameCompare(left.path, right.path),
   );
@@ -305,13 +305,12 @@ async function hydrateUi() {
 
 function enqueuePaths(paths: string[]) {
   const existing = new Set(items.value.map((item) => item.path));
-  let added = false;
+  const batch: QueueItem[] = [];
   for (const path of paths) {
     const trimmed = path.trim();
     if (!trimmed || existing.has(trimmed)) continue;
     existing.add(trimmed);
-    added = true;
-    items.value.push({
+    batch.push({
       id: nextId++,
       path: trimmed,
       name: fileName(trimmed),
@@ -321,8 +320,10 @@ function enqueuePaths(paths: string[]) {
       error: "",
     });
   }
-  if (!added) return;
-  sortItemsByName();
+  if (!batch.length) return;
+  // Sort only this drop batch, then append — do not reorder the whole queue.
+  sortQueueItems(batch);
+  items.value.push(...batch);
   refreshWindowTitle();
   void pumpQueue();
 }
@@ -574,8 +575,10 @@ onBeforeUnmount(() => {
                 <td
                   class="col-status"
                   :class="{
-                    ok: item.status === 'done' || item.status === 'skipped',
-                    err: item.status === 'error' || item.status === 'cancelled',
+                    ok: item.status === 'done',
+                    skipped: item.status === 'skipped',
+                    cancelled: item.status === 'cancelled',
+                    err: item.status === 'error',
                     active: isActiveStatus(item.status),
                   }"
                 >
@@ -783,6 +786,14 @@ body,
 
 .convert-table .col-status.ok {
   color: var(--success);
+}
+
+.convert-table .col-status.skipped {
+  color: var(--muted);
+}
+
+.convert-table .col-status.cancelled {
+  color: var(--warning);
 }
 
 .convert-table .col-status.err {
