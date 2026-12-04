@@ -120,6 +120,19 @@ export async function broadcastUiSync(payload: AppUiSync) {
   }
 }
 
+/** Push theme/locale to other reader processes (event-driven bus; no-op if alone). */
+export async function broadcastPeerUiSync(payload: AppUiSync) {
+  if (!inTauri()) return;
+  try {
+    await invoke("broadcast_reader_ui_sync", {
+      theme: payload.theme ?? null,
+      locale: payload.locale ?? null,
+    });
+  } catch {
+    // Ignore when backend/event bus is unavailable.
+  }
+}
+
 export async function fetchLogHistory(owner: string): Promise<LogEntry[]> {
   if (!inTauri()) return [];
   return invoke<LogEntry[]>("get_log_history", { owner });

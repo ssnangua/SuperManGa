@@ -40,6 +40,7 @@ import {
 import AppSelectOptionRow from "./AppSelectOptionRow.vue";
 import {
   clearHistory,
+  refreshHistoryFromStore,
   closeComic,
   colorAdjustOpen,
   comic,
@@ -537,11 +538,13 @@ function openShortcuts() {
 function showHistorySub() {
   languageOpen.value = false;
   historyOpen.value = true;
+  void refreshHistoryFromStore();
 }
 
 function toggleHistorySub() {
   languageOpen.value = false;
   historyOpen.value = !historyOpen.value;
+  if (historyOpen.value) void refreshHistoryFromStore();
 }
 
 function showLanguageSub() {

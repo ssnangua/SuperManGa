@@ -281,6 +281,8 @@ SuperManGa/
         ├── app_cache.rs      # SuperManGaData 根路径与子目录
         ├── secrets.rs        # 翻译密钥（keyring + 文件回退）
         ├── instance.rs       # 主实例互斥（Win 互斥 / Unix flock）
+        ├── ui_bus.rs         # 阅读器间 theme/locale 同步（IPC 与 data-root.json 同级）
+        ├── tool_process/     # 全局工具进程（当前 convert；预留书架）
         ├── macos_dock_menu.rs # macOS Dock 右键「打开新窗口」
         ├── windows_jumplist.rs # Windows 任务栏 Jump List「打开新窗口」
         ├── linux/supermanga.desktop # deb Desktop Action「打开新窗口」
@@ -290,7 +292,7 @@ SuperManGa/
         ├── window_state.rs   # 窗口几何恢复；Windows HWND 图标
         ├── system_fonts.rs
         ├── app_log.rs
-        ├── convert/          # 批量转换为 .cbz（单例窗 + 打包）
+        ├── convert/          # 批量转换为 .cbz（打包 + 工具进程入口）
         ├── ocr_assets.rs
         ├── archive/          # 文件夹 / zip / rar / 7z / epub / pdf / mobi
         ├── data_packs.rs / neural_sr/  # data Release 清单、ORT、推理
@@ -505,7 +507,7 @@ flowchart LR
 
 - **检测器**（可选辅 YOLO 合并、SaberYOLO OBB 精修）：权重按清单从 Release `data` 下载到 `SuperManGaData/data/`。
 - **OCR**：Windows Media OCR 仅 Windows，其余为跨平台通用 ONNX。
-- **翻译**：密钥优先 OS keyring，失败则写入 `SuperManGaData/secrets/` 应用绑定加密文件。
+- **翻译**：密钥优先 OS keyring，失败则写入 OS app-data 下 `secrets/` 应用绑定加密文件（与 `data-root.json` 同级，不在 SuperManGaData 内）。
 - 前端可开启「全书预翻译」或仅当前页/邻页；全书预翻译/预超分的后台队列均从当前页向两侧辐射（先往后再往前）。结果叠在 `OcrOverlay`。
 
 入口命令：`ocr_translate_page`、`cancel_ocr_translate`、`translate_text_cmd`。
@@ -519,17 +521,22 @@ flowchart LR
 - macOS / Linux：`<OS app data>/SuperManGaData`  
 
 **调试时** 一律 `<OS app data>/SuperManGaData`。  
-自定义路径记录在系统 app data 下的 `data-root.json`（定位器始终在固定 OS 目录）。
+自定义路径记录在系统 app data 下的 `data-root.json`（定位器始终在固定 OS 目录）。运行时 IPC 与定位器同级（`ipc/`），不放在可迁移的数据根下。
 
 ```
+<OS app data>/dev.ssnangua.supermanga/
+├── data-root.json       # 可选的自定义 SuperManGaData 路径
+├── ipc/                 # 跨进程唤醒文件 / Unix socket（运行时）
+└── secrets/             # 翻译 API 密钥文件回退（应用绑定）
+
 SuperManGaData/
 ├── reader.json          # 设置 / 窗口状态（plugin-store）
 ├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
 ├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
-├── secrets/             # 翻译 API 密钥文件回退
 ├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化
 ├── upscaled-cache/      # 超分图片结果
-└── ocr-cache/           # 每页 OCR（+翻译）JSON
+├── ocr-cache/           # 每页 OCR（+翻译）JSON
+└── convert-tmp/         # 批量转换临时目录
 ```
 
 `app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 持有运行时 settings 对象。
@@ -568,7 +575,7 @@ sequenceDiagram
 
 ### H) 工具：批量转换为 .cbz
 
-与阅读器会话独立：菜单「工具 → 批量转换为 .cbz」打开应用级单例窗（固定 label `convert`，入口 `convert.html` / `ConvertApp.vue`；Rust 侧 `convert/`）。
+与阅读器会话独立：菜单「工具 → 批量转换为 .cbz」打开**独立 OS 进程**，且为**全局单例**（不嵌在阅读器里，也不同于按 owner 的 `log-{owner}`）。阅读器调用 `open_convert_window` → `tool_process::open`；宿主为 `SuperManGa --tool-convert`（互斥 / flock + 唤醒 IPC）。同一套 `tool_process` 注册表预留给日后的书架宿主。UI：`convert.html` / `ConvertApp.vue`；打包逻辑在 Rust `convert/`。
 
 - 拖入队列后串行转为同目录 `.cbz`（已是 CBZ 则跳过；未加密 ZIP 改后缀或复制；加密 ZIP / RAR / CBR / 7z / PDF / 电子书则抽图后打包，**保留压缩包内目录结构**）。
 - 打包默认 **Store**（图片已压缩，避免二次 Deflate）。

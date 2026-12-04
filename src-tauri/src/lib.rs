@@ -14,7 +14,9 @@ mod protocol;
 mod state;
 mod secrets;
 mod system_fonts;
+mod tool_process;
 mod translation;
+mod ui_bus;
 mod update;
 mod window_state;
 
@@ -30,14 +32,27 @@ mod windows_jumplist;
 use tauri::Manager;
 
 use state::AppState;
+use tool_process::{Bootstrap, ToolRequest, ToolSpec};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Activate an existing tool host without spinning up WebView2 / UI in this process.
+    let tool_boot = tool_process::bootstrap_from_args();
+    if matches!(tool_boot, Some(Bootstrap::ExitAfterActivate)) {
+        return;
+    }
+
     // Portable zip has no installer bootstrapper — fail before creating a window.
     #[cfg(windows)]
     if !webview2_check::ensure_runtime_or_prompt() {
         return;
     }
+
+    let tool_host: Option<(ToolSpec, ToolRequest)> = match tool_boot {
+        Some(Bootstrap::Run(spec, req)) => Some((spec, req)),
+        Some(Bootstrap::ExitAfterActivate) => None,
+        None => None,
+    };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -58,10 +73,21 @@ pub fn run() {
                 responder.respond(response);
             });
         })
-        .setup(|app| {
+        .setup(move |app| {
+            if let Some((spec, req)) = tool_host {
+                // Tool hosts are not reader instances — never claim primary or restore main.
+                app_log::init(app.handle());
+                tool_process::create_host_window(app.handle(), &spec, &req)?;
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.close();
+                }
+                return Ok(());
+            }
+
             // First live reader process only — secondary launches skip auto-resume.
             let _ = instance::claim_primary_instance();
             app_log::init(app.handle());
+            ui_bus::start_listener(app.handle().clone());
             if let Some(path) = open::take_launch_args() {
                 *state::lock(&app.state::<AppState>().pending_open) = Some(path);
             }
@@ -90,6 +116,7 @@ pub fn run() {
             app_log::open_log_window,
             app_log::close_log_window,
             app_log::sync_log_window_ui,
+            ui_bus::broadcast_reader_ui_sync,
             convert::window::open_convert_window,
             convert::window::sync_convert_window_ui,
             convert::convert_one_to_cbz,
@@ -151,11 +178,18 @@ pub fn run() {
             #[allow(unused_variables)]
             |app, event| {
                 if let tauri::RunEvent::WindowEvent { label, event, .. } = &event {
-                    if matches!(event, tauri::WindowEvent::Destroyed)
-                        && !app_log::is_log_window_label(label)
-                        && label != convert::window::CONVERT_WINDOW_LABEL
-                    {
-                        let _ = app_log::close_log_window(app.clone(), label.clone());
+                    if matches!(event, tauri::WindowEvent::Destroyed) {
+                        if let Some(spec) = tool_process::current_tool() {
+                            if label == spec.window_label {
+                                app.exit(0);
+                                return;
+                            }
+                        }
+                        if !app_log::is_log_window_label(label)
+                            && label != convert::window::CONVERT_WINDOW_LABEL
+                        {
+                            let _ = app_log::close_log_window(app.clone(), label.clone());
+                        }
                     }
                 }
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -170,7 +204,9 @@ pub fn run() {
                 }
                 #[cfg(target_os = "macos")]
                 if matches!(&event, tauri::RunEvent::Ready) {
-                    macos_dock_menu::install();
+                    if tool_process::current_tool().is_none() {
+                        macos_dock_menu::install();
+                    }
                 }
             },
         );

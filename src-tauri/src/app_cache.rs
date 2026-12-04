@@ -7,14 +7,17 @@
 //!
 //! Layout under the root:
 //! - `reader.json`    settings / window state (plugin-store)
-//! - `secrets/`       translation API key file fallback
 //! - `comic-cache/`   archive extract / PDF render pages
+//! - `convert-tmp/`   batch convert scratch (user-driven temp, migrates with data root)
 //! - `data/`          versioned runtime / detector / OCR / neural packs + manifest.json
 //! - `upscaled-cache/` neural upscale results
 //! - `ocr-cache/`     per-page OCR result JSON
 //! - `pdfium/`        pdfium native libraries
 //!
-//! Custom path locator stays in the fixed OS app data dir (`data-root.json`).
+//! Fixed OS app-data dir (not under the movable data root):
+//! - `data-root.json` locator for a custom SuperManGaData path
+//! - `ipc/`           cross-process wake files / Unix sockets (runtime)
+//! - `secrets/`       translation API key file fallback (app-bound, not user library data)
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,22 +27,28 @@ use tauri::{AppHandle, Manager};
 
 pub const DATA_DIR_NAME: &str = "SuperManGaData";
 pub const DIR_COMIC: &str = "comic-cache";
+pub const DIR_CONVERT: &str = "convert-tmp";
 pub const DIR_DATA: &str = "data";
 pub const DIR_UPSCALED: &str = "upscaled-cache";
 pub const DIR_OCR_CACHE: &str = "ocr-cache";
 pub const DIR_PDFIUM: &str = "pdfium";
+pub const DIR_IPC: &str = "ipc";
 pub const STORE_FILE: &str = "reader.json";
 pub const SECRETS_DIR: &str = "secrets";
 
+/// Matches `tauri.conf.json` `identifier` (OS app-data folder name).
+const APP_IDENTIFIER: &str = "dev.ssnangua.supermanga";
+
 const ALL_SUBDIRS: &[&str] = &[
     DIR_COMIC,
+    DIR_CONVERT,
     DIR_DATA,
     DIR_UPSCALED,
     DIR_OCR_CACHE,
     DIR_PDFIUM,
 ];
 
-const CONFIG_NAMES: &[&str] = &[STORE_FILE, SECRETS_DIR];
+const CONFIG_NAMES: &[&str] = &[STORE_FILE];
 const LOCATOR_NAME: &str = "data-root.json";
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -162,6 +171,78 @@ pub fn subdir(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     let path = resolve_root(app)?.join(name);
     fs::create_dir_all(&path).map_err(|err| err.to_string())?;
     Ok(path)
+}
+
+#[cfg(unix)]
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// OS app-data dir for this bundle id (no `AppHandle` — for early tool bootstrap / IPC).
+pub fn os_app_data_dir_standalone() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        return std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join(APP_IDENTIFIER));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return home_dir().map(|h| h.join("Library/Application Support").join(APP_IDENTIFIER));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            return Some(PathBuf::from(xdg).join(APP_IDENTIFIER));
+        }
+        return home_dir().map(|h| h.join(".local/share").join(APP_IDENTIFIER));
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        None
+    }
+}
+
+/// `{OS app data}/ipc` — next to `data-root.json`, not under the movable data root.
+/// Runtime plumbing (reader/tool wake); independent of user-chosen SuperManGaData.
+pub fn ipc_root() -> PathBuf {
+    let path = os_app_data_dir_standalone()
+        .unwrap_or_else(|| std::env::temp_dir().join(APP_IDENTIFIER))
+        .join(DIR_IPC);
+    let _ = fs::create_dir_all(&path);
+    path
+}
+
+/// `{OS app data}/ipc/{name}`, creating the directory.
+pub fn ipc_subdir(name: &str) -> PathBuf {
+    let path = ipc_root().join(name);
+    let _ = fs::create_dir_all(&path);
+    path
+}
+
+/// `{OS app data}/secrets` — beside the locator; not migrated with SuperManGaData.
+pub fn secrets_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let path = os_app_data_dir(app)?.join(SECRETS_DIR);
+    fs::create_dir_all(&path).map_err(|err| err.to_string())?;
+    Ok(path)
+}
+
+/// Unix domain socket path under `ipc/`, with a short `TMPDIR` fallback if `sun_path` is too long.
+#[cfg(unix)]
+pub fn ipc_unix_socket(relative: &str) -> PathBuf {
+    let preferred = ipc_root().join(relative);
+    // `sockaddr_un.sun_path` is commonly 104 bytes including the NUL terminator.
+    const MAX_SOCK_PATH: usize = 100;
+    if preferred.as_os_str().len() <= MAX_SOCK_PATH {
+        if let Some(parent) = preferred.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        return preferred;
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in preferred.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    std::env::temp_dir().join(format!("sm-ipc-{hash:016x}.sock"))
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {

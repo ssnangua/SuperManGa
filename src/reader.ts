@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { load, type Store } from "@tauri-apps/plugin-store";
+import { APP_UI_SYNC_EVENT, type AppUiSync } from "./lib/appLog";
 import { getCacheDir, getReaderStorePath } from "./lib/cacheDir";
 import {
   isTranslationPipelineReady,
@@ -118,6 +119,8 @@ export interface HistoryItem {
   index: number;
   offset: number;
   title: string;
+  /** Epoch ms of last progress save / close — merge keeps the newest. */
+  updatedAt: number;
 }
 
 export type ReadingDirection = "ltr" | "rtl";
@@ -766,6 +769,9 @@ export function pageColorFilter(): string {
   return `brightness(${b}) contrast(${c}) saturate(${s})`;
 }
 
+/** When true, theme/locale came from another reader — apply locally, do not rebroadcast. */
+let suppressPeerUiBroadcast = false;
+
 watch(() => settings.theme, (theme) => {
   const next = theme === "light" ? "light" : "dark";
   if (theme !== next) {
@@ -778,9 +784,14 @@ watch(() => settings.theme, (theme) => {
   if (inTauri()) {
     void getCurrentWindow().setTheme(next).catch(() => {});
     void import("./lib/appLog").then(({ broadcastUiSync }) => broadcastUiSync({ theme: next }));
-    void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
-      syncConvertWindowUi({ theme: next }),
-    );
+    if (!suppressPeerUiBroadcast) {
+      void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
+        syncConvertWindowUi({ theme: next }),
+      );
+      void import("./lib/appLog").then(({ broadcastPeerUiSync }) =>
+        broadcastPeerUiSync({ theme: next }),
+      );
+    }
   }
   const background = settings.backgroundColor.trim().toLowerCase();
   if (themeBackgrounds.has(background)) {
@@ -2525,7 +2536,8 @@ export async function closeComic() {
   thumbnailsOpen.value = false;
   showFullscreenSidebar.value = false;
   try {
-    await upsertHistory();
+    // Force: last closed session wins across reader processes.
+    await upsertHistory({ force: true });
     await setResumeSession(false);
   } catch (error) {
     console.error(error);
@@ -2825,26 +2837,42 @@ export async function showAbout() {
 }
 
 export async function clearHistory() {
-  history.value = [];
-  await persistHistory();
+  await writeHistoryList([]);
 }
 
 export async function removeHistory(path: string) {
-  const next = history.value.filter((item) => item.path !== path);
-  if (next.length === history.value.length) return;
-  history.value = next;
-  await persistHistory();
+  await mutateHistoryOnDisk((disk) => disk.filter((item) => item.path !== path));
 }
 
-export async function setLocale(next: Locale) {
+/** Re-read shared history from disk (e.g. when opening the Recent menu). */
+export async function refreshHistoryFromStore() {
+  if (!store) {
+    return;
+  }
+  // Other reader processes write the same file; in-memory Store is stale without reload.
+  await store.reload({ ignoreDefaults: true });
+  history.value = sortHistoryList(
+    normalizeHistoryList(await store.get<HistoryItem[]>("history")),
+    settings.historyCount,
+  );
+}
+
+export async function setLocale(next: Locale, opts?: { fromPeer?: boolean }) {
   i18n.global.locale.value = next;
-  await persistSettings();
+  if (!opts?.fromPeer) {
+    await persistSettings();
+  }
   await syncTitle();
   if (inTauri()) {
     void import("./lib/appLog").then(({ broadcastUiSync }) => broadcastUiSync({ locale: next }));
-    void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
-      syncConvertWindowUi({ locale: next }),
-    );
+    if (!opts?.fromPeer) {
+      void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
+        syncConvertWindowUi({ locale: next }),
+      );
+      void import("./lib/appLog").then(({ broadcastPeerUiSync }) =>
+        broadcastPeerUiSync({ locale: next }),
+      );
+    }
   }
 }
 
@@ -2862,6 +2890,26 @@ export async function boot() {
   void syncTitle();
   tickClock();
   window.setInterval(tickClock, 1000);
+  if (inTauri()) {
+    void listen<AppUiSync>(APP_UI_SYNC_EVENT, (event) => {
+      const payload = event.payload;
+      if (payload.theme === "light" || payload.theme === "dark") {
+        if (settings.theme !== payload.theme) {
+          suppressPeerUiBroadcast = true;
+          try {
+            settings.theme = payload.theme;
+          } finally {
+            suppressPeerUiBroadcast = false;
+          }
+        }
+      }
+      if (payload.locale && isLocale(payload.locale)) {
+        if (i18n.global.locale.value !== payload.locale) {
+          void setLocale(payload.locale, { fromPeer: true });
+        }
+      }
+    });
+  }
   watch(settings, () => {
     if (ready) schedulePersistSettings();
   }, { deep: true });
@@ -3127,7 +3175,8 @@ export async function boot() {
   // Persist only — paired log window is closed from Rust on reader Destroyed
   // (beforeunload also fires on page refresh and must not close the log window).
   window.addEventListener("beforeunload", () => {
-    void rememberSession();
+    // Force so the last-closed window wins even if page/offset did not change.
+    void rememberSession({ force: true });
     void persistSettings();
     void persistWindowState();
   });
@@ -3161,7 +3210,7 @@ async function pollCurrentStamp() {
     const offset = scrollOffset.value;
     const title = comic.value.title;
     history.value = [
-      { path, index, offset, title },
+      { path, index, offset, title, updatedAt: Date.now() },
       ...history.value.filter((entry) => entry.path !== path),
     ];
     await openComic(path);
@@ -3207,7 +3256,7 @@ async function restore() {
     settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
     settings.contextMenu = !!settings.contextMenu;
     setZoom(settings.zoom);
-    history.value = savedHistory ?? [];
+    history.value = normalizeHistoryList(savedHistory);
     resumeSession = savedResume !== false;
     if (isLocale(savedLocale)) i18n.global.locale.value = savedLocale;
     else {
@@ -3234,7 +3283,7 @@ async function restore() {
   settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
   settings.contextMenu = !!settings.contextMenu;
   setZoom(settings.zoom);
-  history.value = saved.history ?? [];
+  history.value = normalizeHistoryList(saved.history);
   resumeSession = saved.resumeSession !== false;
   if (isLocale(saved.locale)) i18n.global.locale.value = saved.locale;
   else i18n.global.locale.value = detectSystemLocale();
@@ -3243,6 +3292,7 @@ async function restore() {
 
 let settingsPersistTimer = 0;
 let settingsPersistChain: Promise<void> = Promise.resolve();
+let historyPersistChain: Promise<void> = Promise.resolve();
 
 function schedulePersistSettings() {
   if (!ready) return;
@@ -3290,12 +3340,80 @@ async function persistSettings() {
   await settingsPersistChain;
 }
 
-async function persistHistory() {
-  if (store) {
-    await store.set("history", history.value);
-    return;
+function normalizeHistoryItem(raw: Partial<HistoryItem> & { path?: string }): HistoryItem | null {
+  const path = typeof raw.path === "string" ? raw.path.trim() : "";
+  if (!path) return null;
+  const index = typeof raw.index === "number" && Number.isFinite(raw.index) ? Math.max(0, Math.floor(raw.index)) : 0;
+  const offset = clampOffset(raw.offset);
+  const title = typeof raw.title === "string" ? raw.title : "";
+  const updatedAt =
+    typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? Math.max(0, raw.updatedAt) : 0;
+  return { path, index, offset, title, updatedAt };
+}
+
+function normalizeHistoryList(raw: HistoryItem[] | null | undefined): HistoryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HistoryItem[] = [];
+  for (const entry of raw) {
+    const item = normalizeHistoryItem(entry ?? {});
+    if (item) out.push(item);
   }
-  writeLocal();
+  return out;
+}
+
+function sortHistoryList(items: HistoryItem[], limit: number): HistoryItem[] {
+  return [...items]
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path))
+    .slice(0, Math.max(0, limit));
+}
+
+/** Insert or replace one entry on the shared disk list (by path / newer `updatedAt`). */
+function upsertHistoryEntry(disk: HistoryItem[], item: HistoryItem, limit: number): HistoryItem[] {
+  const next = disk.filter((entry) => entry.path !== item.path);
+  const prev = disk.find((entry) => entry.path === item.path);
+  if (prev && prev.updatedAt > item.updatedAt) {
+    return sortHistoryList(disk, limit);
+  }
+  next.push(item);
+  return sortHistoryList(next, limit);
+}
+
+async function writeHistoryList(items: HistoryItem[]) {
+  historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
+    const limit = Math.max(0, settings.historyCount);
+    const next = sortHistoryList(items, limit);
+    history.value = next;
+    if (store) {
+      await store.set("history", next);
+      await store.save();
+      return;
+    }
+    writeLocal();
+  });
+  await historyPersistChain;
+}
+
+async function mutateHistoryOnDisk(mutate: (disk: HistoryItem[]) => HistoryItem[]) {
+  historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
+    const limit = Math.max(0, settings.historyCount);
+    if (store) {
+      await store.reload({ ignoreDefaults: true });
+      const disk = normalizeHistoryList(await store.get<HistoryItem[]>("history"));
+      const next = sortHistoryList(mutate(disk), limit);
+      history.value = next;
+      await store.set("history", next);
+      await store.save();
+      return;
+    }
+    history.value = sortHistoryList(mutate(history.value), limit);
+    writeLocal();
+  });
+  await historyPersistChain;
+}
+
+/** Reload disk, merge a single entry, write back — never the whole in-memory list. */
+async function persistHistoryEntry(item: HistoryItem) {
+  await mutateHistoryOnDisk((disk) => upsertHistoryEntry(disk, item, settings.historyCount));
 }
 
 function writeLocal() {
@@ -3321,12 +3439,11 @@ async function setResumeSession(next: boolean) {
   writeLocal();
 }
 
-async function upsertHistory() {
+async function upsertHistory(opts?: { force?: boolean }) {
   if (!comic.value || pageCount.value === 0) return;
   if (settings.historyCount <= 0) {
     if (history.value.length) {
-      history.value = [];
-      await persistHistory();
+      await writeHistoryList([]);
     }
     return;
   }
@@ -3337,9 +3454,11 @@ async function upsertHistory() {
     index: logicalToPhysical(pageIndex.value),
     offset,
     title: comic.value.title,
+    updatedAt: Date.now(),
   };
   const head = history.value[0];
   if (
+    !opts?.force &&
     head &&
     head.path === item.path &&
     head.index === item.index &&
@@ -3348,20 +3467,16 @@ async function upsertHistory() {
   ) {
     return;
   }
-  history.value = [item, ...history.value.filter((entry) => entry.path !== item.path)].slice(
-    0,
-    Math.max(0, settings.historyCount),
-  );
-  await persistHistory();
+  await persistHistoryEntry(item);
 }
 
 async function recordRecent() {
   await upsertHistory();
 }
 
-async function rememberSession() {
+async function rememberSession(opts?: { force?: boolean }) {
   if (!settings.autoLoadHistory) return;
-  await upsertHistory();
+  await upsertHistory(opts);
 }
 
 async function loadBookmarkFile() {

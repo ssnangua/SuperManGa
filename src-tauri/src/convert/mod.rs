@@ -17,7 +17,7 @@ use crate::app_cache;
 use job::ConvertJob;
 use pack::pack_cbz_files;
 
-pub const DIR_CONVERT: &str = "convert-tmp";
+pub use app_cache::DIR_CONVERT;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

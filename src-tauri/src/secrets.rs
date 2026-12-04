@@ -13,7 +13,7 @@ const SERVICE: &str = "SuperManGa";
 const TRANSLATION_USER: &str = "translation.providerKeys";
 const FILE_NAME: &str = "translation.providerKeys.v1";
 const APP_BOUND_SALT: &[u8] = b"supermanga-secrets-v1";
-/// Stable seed so file-backed secrets survive copying SuperManGaData across machines.
+/// Stable seed for the app-bound file fallback (OS app-data `secrets/`, not SuperManGaData).
 const STABLE_SEED: &[u8] = b"supermanga-portable-secrets-v2";
 
 #[derive(Serialize)]
@@ -28,7 +28,7 @@ fn translation_entry() -> Result<Entry, String> {
 }
 
 fn secrets_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app_cache::subdir(app, app_cache::SECRETS_DIR)
+    app_cache::secrets_dir(app)
 }
 
 fn secrets_file(app: &AppHandle) -> Result<PathBuf, String> {

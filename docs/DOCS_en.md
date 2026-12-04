@@ -281,6 +281,8 @@ SuperManGa/
         ├── app_cache.rs      # SuperManGaData root and subdirs
         ├── secrets.rs        # Translation keys (keyring + file fallback)
         ├── instance.rs       # Primary-instance lock (Win mutex / Unix flock)
+        ├── ui_bus.rs         # Cross-reader theme/locale sync (IPC beside data-root.json)
+        ├── tool_process/     # Global tool hosts (convert today; bookshelf later)
         ├── macos_dock_menu.rs # macOS Dock “Open New Window”
         ├── windows_jumplist.rs # Windows taskbar Jump List “Open New Window”
         ├── linux/supermanga.desktop # deb Desktop Action “Open New Window”
@@ -290,7 +292,7 @@ SuperManGa/
         ├── window_state.rs   # Geometry restore; Windows HWND icons
         ├── system_fonts.rs
         ├── app_log.rs
-        ├── convert/          # Batch convert to .cbz (singleton window + pack)
+        ├── convert/          # Batch convert to .cbz (pack + tool-process entry)
         ├── ocr_assets.rs
         ├── archive/          # Folder / zip / rar / 7z / epub / pdf / mobi
         ├── data_packs.rs / neural_sr/  # data Release manifest, ORT, infer
@@ -505,7 +507,7 @@ flowchart LR
 
 - **Detectors** (optional aux YOLO merge, SaberYOLO OBB refine): weights downloaded from Release `data` into `SuperManGaData/data/`.
 - **OCR:** Windows Media OCR is Windows-only; others are cross-platform ONNX.
-- **Translation:** secrets prefer the OS keyring; on failure, an app-bound encrypted file under `SuperManGaData/secrets/`.
+- **Translation:** secrets prefer the OS keyring; on failure, an app-bound encrypted file under OS app-data `secrets/` (beside `data-root.json`, not under SuperManGaData).
 - Frontend can pre-translate the whole book or only the current page / neighbors; book pre-translate / pre-upscale background queues radiate from the current page (forward then backward). Results render in `OcrOverlay`.
 
 Commands: `ocr_translate_page`, `cancel_ocr_translate`, `translate_text_cmd`.
@@ -519,17 +521,22 @@ Commands: `ocr_translate_page`, `cancel_ocr_translate`, `translate_text_cmd`.
 - macOS / Linux: `<OS app data>/SuperManGaData`  
 
 **Debug** always uses `<OS app data>/SuperManGaData`.  
-Custom path is recorded in `data-root.json` under the fixed OS app-data directory (locator always stays there).
+Custom path is recorded in `data-root.json` under the fixed OS app-data directory (locator always stays there). Runtime IPC lives beside that locator (`ipc/`), not under the movable data root.
 
 ```
+<OS app data>/dev.ssnangua.supermanga/
+├── data-root.json       # Optional custom SuperManGaData path
+├── ipc/                 # Cross-process wake files / Unix sockets (runtime)
+└── secrets/             # Translation API key file fallback (app-bound)
+
 SuperManGaData/
 ├── reader.json          # Settings / window state (plugin-store)
 ├── pdfium/              # Runtime-downloaded pdfium (if not bundled)
 ├── data/                # Runtime / upscale / detector / OCR packs + manifest.json
-├── secrets/             # Translation API key file fallback
 ├── comic-cache/         # Archive extract, ebook extract, PDF rasterize
 ├── upscaled-cache/      # Neural upscale image results
-└── ocr-cache/           # Per-page OCR (+ translation) JSON
+├── ocr-cache/           # Per-page OCR (+ translation) JSON
+└── convert-tmp/         # Batch convert scratch
 ```
 
 `app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` holds the live settings object.
@@ -568,7 +575,7 @@ Manual “Check for updates” is not gated on primary; silent startup check and
 
 ### H) Tools: batch convert to .cbz
 
-Independent of the reader session: Tools → Batch Convert to .cbz opens an app-wide singleton window (fixed label `convert`; UI `convert.html` / `ConvertApp.vue`; Rust `convert/`).
+Independent of the reader session: Tools → Batch Convert to .cbz opens a **separate OS process** that is a **global singleton** (not embedded in the reader, unlike per-owner `log-{owner}` windows). Readers call `open_convert_window` → `tool_process::open`; the host is `SuperManGa --tool-convert` (mutex / flock + wake IPC). The same `tool_process` registry is meant for a future bookshelf host. UI: `convert.html` / `ConvertApp.vue`; pack logic in Rust `convert/`.
 
 - Dropped files convert serially to a sibling `.cbz` (skip if already CBZ; plain ZIP rename/copy; encrypted ZIP / RAR / CBR / 7z / PDF / ebooks extract then pack, **preserving archive folder structure**).
 - Packing uses **Store** by default (images are already compressed; avoids a useless Deflate pass).
