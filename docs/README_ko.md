@@ -113,6 +113,7 @@ SuperManGaData/
 | <img src="../src/assets/rotate.svg" width="18" height="18" alt=""> | 회전 | 이미지 회전 |
 | <img src="../src/assets/lens.svg" width="18" height="18" alt=""> | 돋보기 | 부분 확대 |
 | <img src="../src/assets/split_double_pages.svg" width="18" height="18" alt=""> | 두 페이지로 분할 | 양면 이미지를 각각 한 페이지로 나눔 |
+| <img src="../src/assets/convert.svg" width="18" height="18" alt=""> | .cbz로 일괄 변환 | 다른 형식의 만화를 .cbz로 변환 |
 | <img src="../src/assets/bookmark.svg" width="18" height="18" alt=""> | 북마크 | 메모 있는 북마크 |
 | <img src="./src/assets/regexp.svg" width="18" height="18" alt=""> | 챕터 인식 | 파일명 규칙으로 챕터 분리. 사용자 정규식 지원 |
 |  | 최근 기록 | 최근 파일과 읽기 위치 기억 |
