@@ -463,7 +463,7 @@ cargo run --release --manifest-path scripts/bench-resample-native/Cargo.toml -- 
 
 ### D) 神经网络超分（Neural SR）
 
-按需下载 ONNX Runtime 与模型包 → `neural_upscale` 推理 → 结果写入 `upscaled/` → 前端通过 `neural` 协议读 WebP 缓存。
+按需下载 ONNX Runtime 与模型包 → `neural_upscale` 推理 → 结果写入 `upscaled-cache/` → 前端通过 `neural` 协议读 WebP 缓存。
 
 ```mermaid
 sequenceDiagram
@@ -523,14 +523,12 @@ flowchart LR
 ```
 SuperManGaData/
 ├── reader.json          # 设置 / 窗口状态（plugin-store）
+├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
+├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
 ├── secrets/             # 翻译 API 密钥文件回退
-├── comic-cache/         # 压缩包解压 / PDF 渲染页
-├── neural-sr/           # 神经模型包
-├── upscaled/            # 超分结果
-├── runtime/             # ONNX Runtime 动态库
-├── ocr-assets/          # OCR / 检测器模型包
-├── ocr-cache/           # 每页 OCR+翻译 JSON
-└── pdfium/              # 运行时可用的 pdfium（若单独存放）
+├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化
+├── upscaled-cache/      # 超分图片结果
+└── ocr-cache/           # 每页 OCR（+翻译）JSON
 ```
 
 `app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 持有运行时 settings 对象。

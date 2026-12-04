@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use super::cache::resolve_results_root;
+use crate::archive::Backend;
 use crate::state::{lock, AppState};
 
 pub const CANCELLED: &str = "cancelled";
@@ -123,6 +124,62 @@ pub struct NeuralResultsStatus {
     pub bytes: u64,
 }
 
+fn mix_bytes(hash: &mut u64, bytes: &[u8]) {
+    for byte in bytes {
+        *hash ^= u64::from(*byte);
+        *hash = hash.wrapping_mul(0x100000001b3);
+    }
+}
+
+fn has_stat_identity(st: &crate::archive::FileStat) -> bool {
+    st.bytes.unwrap_or(0) > 0
+        || st.modified_ms.unwrap_or(0) > 0
+        || !st.modified_text.as_deref().unwrap_or("").is_empty()
+}
+
+/// Compact size+mtime tag for neural disk filenames (`stem-{tag}.webp`).
+fn compact_stat_tag(st: &crate::archive::FileStat) -> String {
+    let bytes = st.bytes.unwrap_or(0);
+    let ms = st.modified_ms.unwrap_or(0);
+    let text = st.modified_text.as_deref().unwrap_or("");
+    let mut hash: u64 = 0xcbf29ce484222325;
+    mix_bytes(&mut hash, &bytes.to_le_bytes());
+    mix_bytes(&mut hash, &ms.to_le_bytes());
+    mix_bytes(&mut hash, text.as_bytes());
+    format!("{hash:016x}")
+}
+
+fn archive_page_tag(path: &Path, index: usize) -> String {
+    let meta = fs::metadata(path).ok();
+    let bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let ms = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut hash: u64 = 0xcbf29ce484222325;
+    mix_bytes(&mut hash, b"archive-page\0");
+    mix_bytes(&mut hash, &bytes.to_le_bytes());
+    mix_bytes(&mut hash, &ms.to_le_bytes());
+    mix_bytes(&mut hash, &(index as u64).to_le_bytes());
+    format!("{hash:016x}")
+}
+
+/// Empty string = not ready yet (do not write neural disk cache under a placeholder tag).
+fn page_content_tag(backend: &Backend, index: usize, rel: &str) -> String {
+    let st = backend.file_stat_nowait(index, rel);
+    if has_stat_identity(&st) {
+        return compact_stat_tag(&st);
+    }
+    match backend {
+        // 7z / MOBI expose no per-page mtime; fall back to archive identity + index.
+        Backend::Seven(book) => archive_page_tag(&book.path, index),
+        Backend::Mobi(book) => archive_page_tag(&book.path, index),
+        // Extract still in progress / stat failed — skip disk key until ready.
+        Backend::Cache(_) | Backend::Files(_) | Backend::Zip(_) => String::new(),
+    }
+}
+
 #[tauri::command]
 pub fn neural_page_fingerprints(app: AppHandle, session_id: u64) -> Result<Vec<String>, String> {
     let state = app.state::<AppState>();
@@ -133,13 +190,10 @@ pub fn neural_page_fingerprints(app: AppHandle, session_id: u64) -> Result<Vec<S
     }
     let mut out = Vec::with_capacity(session.pages.len());
     for (index, page) in session.pages.iter().enumerate() {
-        let st = session.backend.file_stat(index, &page.rel_path);
-        out.push(format!(
-            "{}|{}|{}|{}",
-            page.rel_path.replace('\\', "/"),
-            st.bytes.unwrap_or(0),
-            st.modified_ms.unwrap_or(0),
-            st.modified_text.as_deref().unwrap_or("")
+        out.push(page_content_tag(
+            session.backend.as_ref(),
+            index,
+            &page.rel_path,
         ));
     }
     Ok(out)

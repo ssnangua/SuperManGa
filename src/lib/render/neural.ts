@@ -824,25 +824,34 @@ export function bookFolderName(path: string): string {
   return sanitizePathComponent(base);
 }
 
-function pageWebpRel(relPath: string): string {
+function pageWebpRel(relPath: string, contentTag: string): string {
   const parts = relPath.replace(/\\/g, "/").split("/").filter(Boolean);
-  if (!parts.length) return "page.webp";
+  const tag = sanitizePathComponent(contentTag);
+  if (!parts.length) return `page-${tag}.webp`;
   const last = parts.pop() ?? "page";
   const stem = last.replace(/\.[^.]+$/, "") || last;
-  return [...parts.map(sanitizePathComponent), `${sanitizePathComponent(stem)}.webp`].join("/");
+  return [
+    ...parts.map(sanitizePathComponent),
+    `${sanitizePathComponent(stem)}-${tag}.webp`,
+  ].join("/");
 }
 
-/** Relative path under the upscale image cache: `{model}/{size}/sx/{book}/{page}.webp`. */
+/**
+ * Relative path under the upscale image cache:
+ * `{model}/{size}/sx/{book}/{page}-{sizeMtimeTag}.webp`.
+ * Empty `contentTag` → no disk key (avoid writing placeholder `-0.webp`).
+ */
 export function neuralDiskKey(
   assetId: string,
   targetSize: number,
   bookName: string,
   relPath: string,
+  contentTag = "",
 ): string {
-  if (!assetId || !relPath) return "";
+  if (!assetId || !relPath || !contentTag || contentTag === "0") return "";
   const size = clampNeuralTargetSize(targetSize);
   // `sx` = model-native scale output (no Lanczos shrink). Busts older downscaled caches.
-  return `${sanitizePathComponent(assetId)}/${size}/sx/${sanitizePathComponent(bookName)}/${pageWebpRel(relPath)}`;
+  return `${sanitizePathComponent(assetId)}/${size}/sx/${sanitizePathComponent(bookName)}/${pageWebpRel(relPath, contentTag)}`;
 }
 
 export function enqueueNeuralPage(options: {

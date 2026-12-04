@@ -2914,7 +2914,11 @@ export async function boot() {
     },
   );
   watch(extracting, (busy) => {
-    if (!busy) void ensureMeasure();
+    if (!busy) {
+      void ensureMeasure();
+      // Refresh size+mtime tags now that extracted page files exist.
+      scheduleNeuralBook();
+    }
   });
   watch(
     () =>

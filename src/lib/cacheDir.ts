@@ -32,3 +32,23 @@ export async function migrateCacheDir(from: string, to: string): Promise<string>
   if (!inTauri()) return to;
   return invoke<string>("migrate_cache_dir", { from, to });
 }
+
+export async function comicCacheStatus(): Promise<{ bytes: number }> {
+  if (!inTauri()) return { bytes: 0 };
+  return invoke<{ bytes: number }>("comic_cache_status");
+}
+
+export async function clearComicCache(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("clear_comic_cache");
+}
+
+export async function ocrCacheStatus(): Promise<{ bytes: number }> {
+  if (!inTauri()) return { bytes: 0 };
+  return invoke<{ bytes: number }>("ocr_cache_status");
+}
+
+export async function clearOcrCache(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("clear_ocr_cache");
+}

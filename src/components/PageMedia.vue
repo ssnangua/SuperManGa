@@ -38,6 +38,7 @@ import {
   resolveNeuralOutputSize,
   runNeuralUpscale,
 } from "../lib/render/neural";
+import { neuralPageContentTag } from "../lib/render/neuralBook";
 import { comic, halfOf, logicalToPhysical, scrollResampleReady, settings } from "../reader";
 import { ANIMATED_IMAGE_SKIP, isAnimatedImage, isAnimatedImageSkip } from "../lib/render/animated";
 import { notifyError } from "../lib/appToast";
@@ -302,6 +303,7 @@ function pageDiskKey(physical: number, assetId: string): string {
     settings.neuralTargetSize,
     bookFolderName(book.path),
     page.relPath || page.name,
+    neuralPageContentTag(physical),
   );
 }
 

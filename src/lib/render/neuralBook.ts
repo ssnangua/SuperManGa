@@ -1,3 +1,4 @@
+import { neuralPageFingerprints } from "./assets";
 import {
   applyNeuralSkip,
   bookFolderName,
@@ -42,8 +43,14 @@ let boundSession = -1;
 let boundAsset = "";
 let boundTarget = 0;
 let pageRels: string[] = [];
+/** Compact size+mtime tags aligned with page indexes (empty = not ready). */
+let pageContentTags: string[] = [];
 let syncing = false;
 let queued: NeuralBookContext | null = null;
+
+export function neuralPageContentTag(index: number): string {
+  return pageContentTags[index] || "";
+}
 
 export async function prepareNeuralIdentity(input: {
   sessionId: number;
@@ -56,6 +63,12 @@ export async function prepareNeuralIdentity(input: {
     pageRels = input.pages.map((page, i) => page.relPath || page.name || String(i));
   } else if (pageRels.length !== input.pageCount) {
     pageRels = Array.from({ length: input.pageCount }, (_, i) => pageRels[i] || String(i));
+  }
+  try {
+    const tags = await neuralPageFingerprints(input.sessionId);
+    pageContentTags = Array.from({ length: input.pageCount }, (_, i) => tags[i] || "");
+  } catch {
+    pageContentTags = Array.from({ length: input.pageCount }, () => "");
   }
 }
 
@@ -83,6 +96,7 @@ async function runNeuralBook(ctx: NeuralBookContext): Promise<void> {
     boundAsset = "";
     boundTarget = 0;
     pageRels = [];
+    pageContentTags = [];
     await dropNeuralQueue({ cancelRunning: true });
     resetNeuralBookMarks(0);
     return;
@@ -119,7 +133,7 @@ async function runNeuralBook(ctx: NeuralBookContext): Promise<void> {
   for (let i = 0; i < count; i += 1) {
     const page = ctx.pages[i]!;
     const rel = page.relPath || page.name || String(i);
-    const key = neuralDiskKey(assetId, ctx.targetSize, book, rel);
+    const key = neuralDiskKey(assetId, ctx.targetSize, book, rel, neuralPageContentTag(i));
     if (key) probeKeys.push({ index: i, key });
     const out = resolveNeuralOutputSize(page.width, page.height, ctx.targetSize);
     if (page.width > 0 && page.height > 0 && !out) {

@@ -10,7 +10,7 @@
 //! - `secrets/`       translation API key file fallback
 //! - `comic-cache/`   archive extract / PDF render pages
 //! - `data/`          versioned runtime / detector / OCR / neural packs + manifest.json
-//! - `upscaled/`      neural upscale results
+//! - `upscaled-cache/` neural upscale results
 //! - `ocr-cache/`     per-page OCR result JSON
 //! - `pdfium/`        pdfium native libraries
 //!
@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager};
 pub const DATA_DIR_NAME: &str = "SuperManGaData";
 pub const DIR_COMIC: &str = "comic-cache";
 pub const DIR_DATA: &str = "data";
-pub const DIR_UPSCALED: &str = "upscaled";
+pub const DIR_UPSCALED: &str = "upscaled-cache";
 pub const DIR_OCR_CACHE: &str = "ocr-cache";
 pub const DIR_PDFIUM: &str = "pdfium";
 pub const STORE_FILE: &str = "reader.json";
@@ -286,6 +286,63 @@ fn remember_custom(app: &AppHandle, path: Option<PathBuf>) -> Result<PathBuf, St
             Ok(dest)
         }
     }
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            total += fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+        } else if p.is_dir() {
+            total += dir_size(&p);
+        }
+    }
+    total
+}
+
+fn clear_named_subdir(app: &AppHandle, name: &str) -> Result<(), String> {
+    let path = resolve_root(app)?.join(name);
+    if path.is_dir() {
+        fs::remove_dir_all(&path).map_err(|err| err.to_string())?;
+    }
+    fs::create_dir_all(&path).map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirBytesStatus {
+    pub bytes: u64,
+}
+
+#[tauri::command]
+pub fn comic_cache_status(app: AppHandle) -> Result<DirBytesStatus, String> {
+    let dir = resolve_root(&app)?.join(DIR_COMIC);
+    Ok(DirBytesStatus {
+        bytes: dir_size(&dir),
+    })
+}
+
+#[tauri::command]
+pub fn clear_comic_cache(app: AppHandle) -> Result<(), String> {
+    clear_named_subdir(&app, DIR_COMIC)
+}
+
+#[tauri::command]
+pub fn ocr_cache_status(app: AppHandle) -> Result<DirBytesStatus, String> {
+    let dir = resolve_root(&app)?.join(DIR_OCR_CACHE);
+    Ok(DirBytesStatus {
+        bytes: dir_size(&dir),
+    })
+}
+
+#[tauri::command]
+pub fn clear_ocr_cache(app: AppHandle) -> Result<(), String> {
+    clear_named_subdir(&app, DIR_OCR_CACHE)
 }
 
 #[tauri::command]

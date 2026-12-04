@@ -87,6 +87,17 @@ impl Backend {
         }
     }
 
+    /// Like `file_stat`, but never blocks on in-progress cache extract.
+    pub fn file_stat_nowait(&self, index: usize, rel: &str) -> FileStat {
+        match self {
+            Backend::Cache(cache) => cache
+                .try_path(index)
+                .map(|path| stat_path(&path))
+                .unwrap_or_default(),
+            _ => self.file_stat(index, rel),
+        }
+    }
+
     pub fn cancel(&self) {
         if let Backend::Cache(cache) = self {
             cache.cancel();

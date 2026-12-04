@@ -142,8 +142,69 @@ impl CacheBackend {
             guard = self.cv.wait(guard).unwrap_or_else(|err| err.into_inner());
         }
     }
+
+    /// Non-blocking: path if this page is already extracted.
+    pub fn try_path(&self, index: usize) -> Option<PathBuf> {
+        let guard = self.inner.lock().unwrap_or_else(|err| err.into_inner());
+        guard.paths.get(index).and_then(|slot| slot.clone())
+    }
+
+    /// After work_dir is renamed to final_dir, rewrite stored page paths.
+    pub fn remap_prefix(&self, from: &Path, to: &Path) {
+        let mut guard = self.inner.lock().unwrap_or_else(|err| err.into_inner());
+        for slot in guard.paths.iter_mut() {
+            if let Some(path) = slot {
+                if let Ok(rel) = path.strip_prefix(from) {
+                    *path = to.join(rel);
+                }
+            }
+        }
+        self.cv.notify_all();
+    }
 }
 
+fn mix_bytes(hash: &mut u64, bytes: &[u8]) {
+    for byte in bytes {
+        *hash ^= u64::from(*byte);
+        *hash = hash.wrapping_mul(0x100000001b3);
+    }
+}
+
+/// Sanitize a file name for use as a cache directory component (readable, cross-platform).
+fn sanitize_dir_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '/' | '\\') {
+            out.push('_');
+        } else {
+            out.push(ch);
+        }
+    }
+    let mut trimmed = out.trim_end_matches([' ', '.']).to_string();
+    // Keep names readable but bound path length; identity still lives in the hash suffix.
+    const MAX_CHARS: usize = 120;
+    if trimmed.chars().count() > MAX_CHARS {
+        trimmed = trimmed.chars().take(MAX_CHARS).collect::<String>();
+        trimmed = trimmed.trim_end_matches([' ', '.']).to_string();
+    }
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "book".into()
+    } else {
+        trimmed
+    }
+}
+
+fn content_hash(name: &str, len: u64, modified: u64) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    // Salt so keys differ from older schemes.
+    mix_bytes(&mut hash, b"v2-name\0");
+    mix_bytes(&mut hash, name.as_bytes());
+    mix_bytes(&mut hash, &len.to_le_bytes());
+    mix_bytes(&mut hash, &modified.to_le_bytes());
+    hash
+}
+
+/// Path-independent dir id: `{fileName}-{hash}` (hash = name + size + mtime).
 pub fn cache_key(path: &Path) -> String {
     let meta = fs::metadata(path).ok();
     let len = meta.as_ref().map(|meta| meta.len()).unwrap_or(0);
@@ -152,23 +213,17 @@ pub fn cache_key(path: &Path) -> String {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in path.to_string_lossy().as_bytes() {
-        hash ^= *byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    for byte in len.to_le_bytes() {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    for byte in modified.to_le_bytes() {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default();
+    let safe = sanitize_dir_component(&name);
+    let hash = content_hash(&name, len, modified);
+    format!("{safe}-{hash:016x}")
 }
 
 /// PDF rasterize vs image-extract must not share a cache directory.
+/// `{fileName}-{hash}-pdf-r` / `{fileName}-{hash}-pdf-i`.
 pub fn pdf_cache_key(path: &Path, rasterize: bool) -> String {
     let mode = if rasterize { "pdf-r" } else { "pdf-i" };
     format!("{}-{mode}", cache_key(path))
@@ -178,14 +233,13 @@ pub fn pdf_other_cache_key(path: &Path, rasterize: bool) -> String {
     pdf_cache_key(path, !rasterize)
 }
 
-/// Remove a completed cache link and any in-progress dirs for `key`.
+fn final_dir(cache_root: &Path, key: &str) -> PathBuf {
+    cache_root.join(key)
+}
+
+/// Remove a completed cache dir and any in-progress work dirs for `key`.
 pub fn purge_key(cache_root: &Path, key: &str) {
-    let link_path = cache_root.join(format!("{key}.link"));
-    if let Ok(link) = fs::read_to_string(&link_path) {
-        let dir = cache_root.join(link.trim());
-        let _ = fs::remove_dir_all(dir);
-    }
-    let _ = fs::remove_file(&link_path);
+    let _ = fs::remove_dir_all(final_dir(cache_root, key));
     let prefix = format!("{key}-");
     let Ok(entries) = fs::read_dir(cache_root) else {
         return;
@@ -203,8 +257,7 @@ pub fn purge_key(cache_root: &Path, key: &str) {
 }
 
 pub fn try_reuse(cache_root: &Path, key: &str, count: usize) -> Option<Vec<PathBuf>> {
-    let link = fs::read_to_string(cache_root.join(format!("{key}.link"))).ok()?;
-    let dir = cache_root.join(link.trim());
+    let dir = final_dir(cache_root, key);
     let manifest: Manifest =
         serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).ok()?).ok()?;
     if !manifest.complete || manifest.files.len() != count {
@@ -218,14 +271,18 @@ pub fn try_reuse(cache_root: &Path, key: &str, count: usize) -> Option<Vec<PathB
     }
 }
 
-pub fn publish(work_dir: &Path, link_path: &Path, link_value: &str, files: &[String]) -> Result<(), String> {
+/// Write manifest into `work_dir`, then atomically replace `final_dir` with it.
+pub fn publish(work_dir: &Path, final_dir: &Path, files: &[String]) -> Result<(), String> {
     let manifest = Manifest {
         complete: true,
         files: files.to_vec(),
     };
     let text = serde_json::to_string(&manifest).map_err(|err| err.to_string())?;
     fs::write(work_dir.join("manifest.json"), text).map_err(|err| err.to_string())?;
-    fs::write(link_path, link_value).map_err(|err| err.to_string())?;
+    if final_dir.exists() {
+        fs::remove_dir_all(final_dir).map_err(|err| err.to_string())?;
+    }
+    fs::rename(work_dir, final_dir).map_err(|err| err.to_string())?;
     Ok(())
 }
 
@@ -281,5 +338,79 @@ pub fn evict(root: &Path, keep: &Path) {
         if fs::remove_dir_all(&path).is_ok() {
             total = total.saturating_sub(size);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::time::{Duration, SystemTime};
+
+    fn touch_file(path: &Path, contents: &[u8], modified: SystemTime) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let mut file = fs::File::create(path).unwrap();
+        file.write_all(contents).unwrap();
+        file.set_modified(modified).unwrap();
+    }
+
+    #[test]
+    fn cache_key_ignores_parent_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "supermanga-cache-key-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        let modified = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let left = root.join("a").join("book.cbz");
+        let right = root.join("b").join("book.cbz");
+        touch_file(&left, b"same-bytes", modified);
+        touch_file(&right, b"same-bytes", modified);
+        let key = cache_key(&left);
+        assert_eq!(key, cache_key(&right));
+        assert!(key.starts_with("book.cbz-"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cache_key_keeps_readable_name_and_pdf_mode() {
+        let root = std::env::temp_dir().join(format!(
+            "supermanga-cache-key-pdf-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let modified = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let path = root.join("寻秦记 01-05.pdf");
+        touch_file(&path, b"pdf-bytes", modified);
+        let key = pdf_cache_key(&path, false);
+        assert!(key.starts_with("寻秦记 01-05.pdf-"));
+        assert!(key.ends_with("-pdf-i"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn publish_renames_work_dir_and_try_reuse_hits() {
+        let root = std::env::temp_dir().join(format!(
+            "supermanga-cache-publish-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let key = "abc123";
+        let work = root.join(format!("{key}-9"));
+        fs::create_dir_all(&work).unwrap();
+        fs::write(work.join("0001.webp"), b"img").unwrap();
+        publish(&work, &root.join(key), &["0001.webp".into()]).unwrap();
+        assert!(!work.exists());
+        assert!(root.join(key).join("manifest.json").is_file());
+        let reused = try_reuse(&root, key, 1).unwrap();
+        assert_eq!(reused.len(), 1);
+        assert!(reused[0].is_file());
+        let _ = fs::remove_dir_all(&root);
     }
 }

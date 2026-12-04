@@ -1,25 +1,19 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, watch } from "vue";
 import SwitchToggle from "./SwitchToggle.vue";
 
-import {
-  clearNeuralResults,
-  listImageAssets,
-  neuralResultsStatus,
-} from "../lib/render/assets";
+import { listImageAssets } from "../lib/render/assets";
 import {
   neuralAssetsOpen,
   setRenderProfile,
   settings,
 } from "../reader";
-import { notifyError, notifySuccess } from "../lib/appToast";
 import {
   NEURAL_TARGET_SIZE_DEFAULT,
   NEURAL_TARGET_SIZE_MAX,
   NEURAL_TARGET_SIZE_MIN,
   clampNeuralTargetSize,
-  clearNeuralUpscaleCache,
   neuralBatchPaused,
 } from "../lib/render/neural";
 import { isNeuralProfile, neuralAssetId } from "../lib/render/profile";
@@ -27,18 +21,6 @@ import RuntimeSettingsBlock from "./RuntimeSettingsBlock.vue";
 
 const { t } = useI18n();
 const props = defineProps<{ active: boolean }>();
-
-const resultsBytes = ref(0);
-
-function formatBytes(value: number) {
-  if (value <= 0) return "";
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-const hasResultsCache = computed(() => resultsBytes.value > 0);
 
 async function ensureNeuralProfileInstalled() {
   if (!isNeuralProfile(settings.renderProfile)) return;
@@ -49,33 +31,8 @@ async function ensureNeuralProfileInstalled() {
   }
 }
 
-async function refreshResults() {
-  try {
-    const status = await neuralResultsStatus();
-    resultsBytes.value = status.bytes;
-  } catch {
-    resultsBytes.value = 0;
-  }
-}
-
-async function refreshAll() {
-  await ensureNeuralProfileInstalled();
-  await refreshResults();
-}
-
 function onTargetSizeBlur() {
   settings.neuralTargetSize = clampNeuralTargetSize(settings.neuralTargetSize);
-}
-
-async function onClearResults() {
-  try {
-    await clearNeuralResults();
-    clearNeuralUpscaleCache();
-    await refreshResults();
-    notifySuccess(t("neuralResultsCleared"));
-  } catch (error) {
-    notifyError(String(error));
-  }
 }
 
 const bookPreUpscale = computed({
@@ -88,7 +45,7 @@ const bookPreUpscale = computed({
 watch(
   () => props.active,
   (active) => {
-    if (active) void refreshAll();
+    if (active) void ensureNeuralProfileInstalled();
   },
 );
 
@@ -97,7 +54,7 @@ watch(neuralAssetsOpen, (open) => {
 });
 
 onMounted(() => {
-  if (props.active) void refreshAll();
+  if (props.active) void ensureNeuralProfileInstalled();
 });
 </script>
 
@@ -156,21 +113,6 @@ onMounted(() => {
         />
       </div>
       <p class="settings-hint neural-target-hint">{{ t("neuralShimmerHint") }}</p>
-
-      <div class="form-row form-row-label-wide">
-        <span>{{ t("neuralResultsSize") }}</span>
-        <div class="action-with-size">
-          <span v-if="hasResultsCache" class="size-hint muted">{{ formatBytes(resultsBytes) }}</span>
-          <button
-            type="button"
-            class="hover-warning"
-            :disabled="!hasResultsCache"
-            @click="onClearResults"
-          >
-            {{ t("neuralClearResults") }}
-          </button>
-        </div>
-      </div>
     </div>
   </div>
 </template>

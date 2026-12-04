@@ -407,7 +407,7 @@ Bookmarks are read/written by Rust `load_bookmarks` / `save_bookmarks` / `delete
 
 ### C) Image resampling (classic / Anime4K)
 
-The Image menu offers **CSS interpolation**, **classic resample**, **Anime4K**, and **neural upscaling**. Classic resample and Anime4K run in frontend memory onto a canvas overlay — **no disk cache** (unlike neural results under `upscaled/`).
+The Image menu offers **CSS interpolation**, **classic resample**, **Anime4K**, and **neural upscaling**. Classic resample and Anime4K run in frontend memory onto a canvas overlay — **no disk cache** (unlike neural results under `upscaled-cache/`).
 
 | Profile | Implementation | Notes |
 |---|---|---|
@@ -463,7 +463,7 @@ Related: `displayEnhance.ts`, `resample.worker.ts`, `resampleAsync.ts`, `PageMed
 
 ### D) Neural upscaling (Neural SR)
 
-Download ORT and model packs on demand → `neural_upscale` inference → write into `upscaled/` → frontend reads WebP via the `neural` protocol.
+Download ORT and model packs on demand → `neural_upscale` inference → write into `upscaled-cache/` → frontend reads WebP via the `neural` protocol.
 
 ```mermaid
 sequenceDiagram
@@ -523,14 +523,12 @@ Custom path is recorded in `data-root.json` under the fixed OS app-data director
 ```
 SuperManGaData/
 ├── reader.json          # Settings / window state (plugin-store)
+├── pdfium/              # Runtime-downloaded pdfium (if not bundled)
+├── data/                # Runtime / upscale / detector / OCR packs + manifest.json
 ├── secrets/             # Translation API key file fallback
-├── comic-cache/         # Archive extract / PDF render pages
-├── neural-sr/           # Neural model packs
-├── upscaled/            # Upscale results
-├── runtime/             # ONNX Runtime libraries
-├── ocr-assets/          # OCR / detector packs
-├── ocr-cache/           # Per-page OCR+translation JSON
-└── pdfium/              # Runtime pdfium if stored separately
+├── comic-cache/         # Archive extract, ebook extract, PDF rasterize
+├── upscaled-cache/      # Neural upscale image results
+└── ocr-cache/           # Per-page OCR (+ translation) JSON
 ```
 
 `app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` holds the live settings object.

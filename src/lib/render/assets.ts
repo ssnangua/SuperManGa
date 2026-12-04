@@ -232,6 +232,12 @@ export async function neuralResultsExists(keys: string[]): Promise<boolean[]> {
   return invoke<boolean[]>("neural_results_exists", { keys });
 }
 
+/** Per-page size+mtime tags for neural disk keys (compact hex; empty if not ready). */
+export async function neuralPageFingerprints(sessionId: number): Promise<string[]> {
+  if (!inTauri()) return [];
+  return invoke<string[]>("neural_page_fingerprints", { sessionId });
+}
+
 export async function neuralResultsStatus(): Promise<{ bytes: number }> {
   if (!inTauri()) return { bytes: 0 };
   return invoke<{ bytes: number }>("neural_results_status");

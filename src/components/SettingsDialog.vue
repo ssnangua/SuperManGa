@@ -1,16 +1,32 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import { computed, nextTick, ref, watch } from "vue";
-import { open } from "@tauri-apps/plugin-dialog";
+import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { type MessageKey } from "../i18n";
 import { notifyError, notifyInfo, notifySuccess } from "../lib/appToast";
-import { getCacheDir, getDefaultDataDir, migrateCacheDir, setCacheDir } from "../lib/cacheDir";
+import {
+  clearComicCache,
+  clearOcrCache,
+  comicCacheStatus,
+  getCacheDir,
+  getDefaultDataDir,
+  migrateCacheDir,
+  ocrCacheStatus,
+  setCacheDir,
+} from "../lib/cacheDir";
 import { sameFsPath } from "../lib/fsPath";
-import { fetchDataManifest } from "../lib/render/assets";
+import {
+  clearNeuralResults,
+  fetchDataManifest,
+  neuralResultsStatus,
+} from "../lib/render/assets";
+import { clearNeuralUpscaleCache } from "../lib/render/neural";
 import { checkForUpdates, updateUi } from "../lib/updateCheck";
 import {
   ASSOC_GROUPS,
   applyFileAssociations,
+  closeComic,
+  comic,
   downloadNetworkConfig,
   globalBusy,
   globalBusyText,
@@ -39,6 +55,17 @@ const assocSelected = ref<string[]>([]);
 const cacheDirDraft = ref("");
 const tabScroller = ref<HTMLElement | null>(null);
 const manifestBusy = ref(false);
+const comicCacheBytes = ref(0);
+const upscaledCacheBytes = ref(0);
+const ocrCacheBytes = ref(0);
+
+function formatBytes(value: number) {
+  if (value <= 0) return "";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
 
 function resetTabScroll() {
   void nextTick(() => {
@@ -109,6 +136,81 @@ async function refreshCacheDir() {
   }
 }
 
+async function refreshDataCacheSizes() {
+  if (!inTauri()) {
+    comicCacheBytes.value = 0;
+    upscaledCacheBytes.value = 0;
+    ocrCacheBytes.value = 0;
+    return;
+  }
+  const [comicStatus, upscaledStatus, ocrStatus] = await Promise.all([
+    comicCacheStatus().catch(() => ({ bytes: 0 })),
+    neuralResultsStatus().catch(() => ({ bytes: 0 })),
+    ocrCacheStatus().catch(() => ({ bytes: 0 })),
+  ]);
+  comicCacheBytes.value = comicStatus.bytes;
+  upscaledCacheBytes.value = upscaledStatus.bytes;
+  ocrCacheBytes.value = ocrStatus.bytes;
+}
+
+async function confirmClearCache(messageKey: MessageKey): Promise<boolean> {
+  const message = t(messageKey);
+  if (!inTauri()) return window.confirm(message);
+  return confirm(message, {
+    title: t("prompt"),
+    kind: "warning",
+    okLabel: t("ok"),
+    cancelLabel: t("cancel"),
+  });
+}
+
+async function onClearComicCache() {
+  if (!inTauri()) {
+    notifyError(t("desktopOnly"));
+    return;
+  }
+  if (!(await confirmClearCache("comicCacheConfirm"))) return;
+  try {
+    if (comic.value) await closeComic();
+    await clearComicCache();
+    await refreshDataCacheSizes();
+    notifySuccess(t("comicCacheCleared"));
+  } catch (error) {
+    notifyError(String(error));
+  }
+}
+
+async function onClearUpscaledCache() {
+  if (!inTauri()) {
+    notifyError(t("desktopOnly"));
+    return;
+  }
+  if (!(await confirmClearCache("upscaledImageCacheConfirm"))) return;
+  try {
+    await clearNeuralResults();
+    clearNeuralUpscaleCache();
+    await refreshDataCacheSizes();
+    notifySuccess(t("upscaledImageCacheCleared"));
+  } catch (error) {
+    notifyError(String(error));
+  }
+}
+
+async function onClearOcrCache() {
+  if (!inTauri()) {
+    notifyError(t("desktopOnly"));
+    return;
+  }
+  if (!(await confirmClearCache("ocrCacheConfirm"))) return;
+  try {
+    await clearOcrCache();
+    await refreshDataCacheSizes();
+    notifySuccess(t("ocrCacheCleared"));
+  } catch (error) {
+    notifyError(String(error));
+  }
+}
+
 async function onFetchDataManifest() {
   if (manifestBusy.value) return;
   if (!inTauri()) {
@@ -157,6 +259,7 @@ async function applyCacheDir(next: string) {
     const finalPath = await setCacheDir(sameFsPath(resolved, defaultDir) ? "" : resolved);
     settings.cacheDir = finalPath;
     cacheDirDraft.value = finalPath;
+    await refreshDataCacheSizes();
     notifySuccess(t("cacheMoved"));
   } catch (error) {
     notifyError(String(error));
@@ -186,6 +289,7 @@ watch(settingsOpen, async (open) => {
     return;
   }
   void refreshCacheDir();
+  void refreshDataCacheSizes();
   try {
     const shell = await refreshShellIntegration();
     shellSupported.value = shell.supported;
@@ -200,8 +304,9 @@ watch(settingsOpen, async (open) => {
   }
 });
 
-watch(settingsActiveTab, () => {
+watch(settingsActiveTab, (tab) => {
   resetTabScroll();
+  if (settingsOpen.value && tab === "general") void refreshDataCacheSizes();
 });
 
 function groupChecked(exts: readonly string[]) {
@@ -354,6 +459,49 @@ async function applyAssociations() {
                 </button>
                 <button type="button" class="input-group-reset" @click="resetCacheDir">
                   {{ t("cacheDirReset") }}
+                </button>
+              </div>
+            </div>
+            <div class="form-row form-row-label-wide">
+              <span>{{ t("comicCache") }}</span>
+              <div class="action-with-size">
+                <span v-if="comicCacheBytes > 0" class="size-hint muted">{{ formatBytes(comicCacheBytes) }}</span>
+                <button
+                  type="button"
+                  class="hover-warning"
+                  :disabled="comicCacheBytes <= 0"
+                  @click="onClearComicCache"
+                >
+                  {{ t("clearCache") }}
+                </button>
+              </div>
+            </div>
+            <p class="settings-hint">{{ t("comicCacheHint") }}</p>
+            <div class="form-row form-row-label-wide">
+              <span>{{ t("upscaledImageCache") }}</span>
+              <div class="action-with-size">
+                <span v-if="upscaledCacheBytes > 0" class="size-hint muted">{{ formatBytes(upscaledCacheBytes) }}</span>
+                <button
+                  type="button"
+                  class="hover-warning"
+                  :disabled="upscaledCacheBytes <= 0"
+                  @click="onClearUpscaledCache"
+                >
+                  {{ t("clearCache") }}
+                </button>
+              </div>
+            </div>
+            <div class="form-row form-row-label-wide">
+              <span>{{ t("ocrCache") }}</span>
+              <div class="action-with-size">
+                <span v-if="ocrCacheBytes > 0" class="size-hint muted">{{ formatBytes(ocrCacheBytes) }}</span>
+                <button
+                  type="button"
+                  class="hover-warning"
+                  :disabled="ocrCacheBytes <= 0"
+                  @click="onClearOcrCache"
+                >
+                  {{ t("clearCache") }}
                 </button>
               </div>
             </div>

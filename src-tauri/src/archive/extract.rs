@@ -28,8 +28,7 @@ pub struct ExtractJob {
     pub session_id: u64,
     pub total: usize,
     pub work_dir: PathBuf,
-    pub link_path: PathBuf,
-    pub link_value: String,
+    pub final_dir: PathBuf,
     done: AtomicUsize,
 }
 
@@ -42,8 +41,9 @@ impl ExtractJob {
         cache_root: &Path,
         key: &str,
     ) -> Result<Self, String> {
-        let link_value = format!("{key}-{session_id}");
-        let work_dir = cache_root.join(&link_value);
+        // Temp work dir stays isolated until publish renames it to `{key}/`.
+        let work_dir = cache_root.join(format!("{key}-{session_id}"));
+        let final_dir = cache_root.join(key);
         if work_dir.exists() {
             fs::remove_dir_all(&work_dir).map_err(|err| err.to_string())?;
         }
@@ -55,8 +55,7 @@ impl ExtractJob {
             session_id,
             total,
             work_dir,
-            link_path: cache_root.join(format!("{key}.link")),
-            link_value,
+            final_dir,
             done: AtomicUsize::new(0),
         })
     }
@@ -94,10 +93,11 @@ impl ExtractJob {
             self.abort();
             return;
         }
-        if let Err(err) = cache::publish(&self.work_dir, &self.link_path, &self.link_value, &files) {
+        if let Err(err) = cache::publish(&self.work_dir, &self.final_dir, &files) {
             self.fail(err);
             return;
         }
+        self.cache.remap_prefix(&self.work_dir, &self.final_dir);
         self.cache.finish(None);
         self.emit(self.total, true, None, None, None);
     }
