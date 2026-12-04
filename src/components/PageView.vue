@@ -199,6 +199,20 @@ function sizeOf(index: number) {
   return rotatedSize(natural.width, natural.height, getPageRotation(index));
 }
 
+/** Scale pages to share the taller height while keeping each aspect ratio. */
+function equalizePairHeights(
+  pages: { width: number; height: number }[],
+): { width: number; height: number }[] {
+  if (!settings.spreadEqualHeight || pages.length < 2) return pages;
+  const maxH = pages.reduce((max, page) => Math.max(max, page.height), 0);
+  if (maxH <= 0) return pages;
+  return pages.map((page) => {
+    const height = Math.max(1, page.height);
+    if (height === maxH) return page;
+    return { width: (page.width * maxH) / height, height: maxH };
+  });
+}
+
 function waitForExactSize(index: number) {
   return !exactSize(index);
 }
@@ -206,7 +220,17 @@ function waitForExactSize(index: number) {
 function layoutSizes() {
   const pages = paintedSpread.value.map((index) => sizeOf(index));
   if (needsPlaceholder.value && pages[0]) return [pages[0], pages[0]];
-  return pages;
+  return equalizePairHeights(pages);
+}
+
+/** Slot CSS vars for a visible page; warm neighbors keep natural size. */
+function slotLayoutSize(page: number) {
+  if (!settings.spreadEqualHeight || paintedSpread.value.length < 2) {
+    return sizeOf(page);
+  }
+  const index = paintedSpread.value.indexOf(page);
+  if (index < 0) return sizeOf(page);
+  return equalizePairHeights(paintedSpread.value.map(sizeOf))[index]!;
 }
 
 const frame = computed(() => {
@@ -267,7 +291,7 @@ function zoomSlots(): { width: number; height: number }[] | null {
   if (sizes.some((size) => !size)) return null;
   const known = sizes as { width: number; height: number }[];
   if (props.mode === "double" && known.length === 1) return [known[0]!, known[0]!];
-  return known;
+  return equalizePairHeights(known);
 }
 
 /** Displayed scale of the current page. 100 means one image pixel per device pixel. */
@@ -454,7 +478,7 @@ onBeforeUnmount(() => {
   >
     <div
       class="spread"
-      :class="{ [`spread-${settings.spreadAlign}`]: isPair }"
+      :class="{ [`spread-${settings.spreadAlign}`]: isPair && !settings.spreadEqualHeight }"
     >
       <template v-for="(slot, slotIndex) in layoutSlots" :key="slot.kind === 'page' ? slot.page : `blank-${slotIndex}`">
         <div
@@ -471,7 +495,7 @@ onBeforeUnmount(() => {
             loading: !slot.warm && visibleSet.has(slot.page) && !ready[slot.page],
             'rotate-guide': !slot.warm && !!rotateGuide && slot.page === pageIndex,
           }"
-          :style="{ '--w': sizeOf(slot.page).width, '--h': sizeOf(slot.page).height }"
+          :style="{ '--w': slotLayoutSize(slot.page).width, '--h': slotLayoutSize(slot.page).height }"
         >
           <div
             class="page-rotate"

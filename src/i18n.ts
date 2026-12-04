@@ -482,6 +482,8 @@ const messages = {
     spreadGap: "页间距",
     spreadGapHint:
       "双页模式两张图片之间的水平间距，以及滚动模式图片之间的垂直间距。",
+    spreadEqualHeight: "双页等高",
+    spreadEqualHeightHint: "两页高度不同时，缩放为同等高度。",
     spreadAlign: "对齐方式",
     spreadAlignTop: "顶部对齐",
     spreadAlignCenter: "居中对齐",
@@ -1044,6 +1046,8 @@ const messages = {
     spreadGap: "頁間距",
     spreadGapHint:
       "雙頁模式兩張圖片之間的水平間距，以及捲動模式圖片之間的垂直間距。",
+    spreadEqualHeight: "雙頁等高",
+    spreadEqualHeightHint: "兩頁高度不同時，縮放為同等高度。",
     spreadAlign: "對齊方式",
     spreadAlignTop: "頂部對齊",
     spreadAlignCenter: "置中對齊",
@@ -1624,6 +1628,8 @@ const messages = {
     spreadGap: "Page Gap",
     spreadGapHint:
       "Horizontal gap between the two images in double-page mode, and vertical gap between images in scroll mode.",
+    spreadEqualHeight: "Equal Height",
+    spreadEqualHeightHint: "When the two pages differ in height, scale them to the same height.",
     spreadAlign: "Alignment",
     spreadAlignTop: "Top",
     spreadAlignCenter: "Center",
@@ -2206,6 +2212,8 @@ const messages = {
     spreadGap: "ページ間隔",
     spreadGapHint:
       "見開きモードでは2枚の画像の水平間隔、スクロールモードでは画像同士の垂直間隔です。",
+    spreadEqualHeight: "等高見開き",
+    spreadEqualHeightHint: "2ページの高さが違うとき、同じ高さになるよう拡大縮小します。",
     spreadAlign: "揃え",
     spreadAlignTop: "上揃え",
     spreadAlignCenter: "中央揃え",
@@ -2782,6 +2790,8 @@ const messages = {
     spreadGap: "페이지 간격",
     spreadGapHint:
       "두 페이지 모드에서 두 이미지 사이 가로 간격, 스크롤 모드에서 이미지 사이 세로 간격.",
+    spreadEqualHeight: "동일 높이",
+    spreadEqualHeightHint: "두 페이지 높이가 다를 때 같은 높이로 확대·축소합니다.",
     spreadAlign: "정렬",
     spreadAlignTop: "위쪽",
     spreadAlignCenter: "가운데",

@@ -177,6 +177,8 @@ export interface Settings {
   spreadGap: number;
   stagePadX: number;
   stagePadY: number;
+  /** When true, scale unequal-height pages in a spread to share the taller height. */
+  spreadEqualHeight: boolean;
   spreadAlign: SpreadAlign;
   minimalistShowSeek: boolean;
   minimalistShowPage: boolean;
@@ -452,6 +454,7 @@ const defaultSettings = (): Settings => ({
   spreadGap: 0,
   stagePadX: 0,
   stagePadY: 0,
+  spreadEqualHeight: false,
   spreadAlign: "top",
   minimalistShowSeek: true,
   minimalistShowPage: false,
@@ -581,6 +584,7 @@ function applySettings(saved: Partial<Settings>) {
   settings.spreadGap = clampInt(saved.spreadGap, 0, 200, 0);
   settings.stagePadX = clampInt(saved.stagePadX, 0, 400, 0);
   settings.stagePadY = clampInt(saved.stagePadY, 0, 400, 0);
+  settings.spreadEqualHeight = saved.spreadEqualHeight === true;
   settings.spreadAlign = normalizeSpreadAlign(saved.spreadAlign);
   settings.minimalistShowSeek = saved.minimalistShowSeek !== false;
   settings.minimalistShowPage = !!saved.minimalistShowPage;

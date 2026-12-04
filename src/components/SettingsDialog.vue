@@ -724,6 +724,13 @@ async function applyAssociations() {
             </h3>
             <div class="settings-row">
               <div class="settings-row-main">
+                <span class="settings-label">{{ t("spreadEqualHeight") }}</span>
+                <SwitchToggle v-model="settings.spreadEqualHeight" />
+              </div>
+              <p class="settings-hint">{{ t("spreadEqualHeightHint") }}</p>
+            </div>
+            <div v-if="!settings.spreadEqualHeight" class="settings-row">
+              <div class="settings-row-main">
                 <span class="settings-label">{{ t("spreadAlign") }}</span>
                 <RadioGroup
                   v-model="settings.spreadAlign"
