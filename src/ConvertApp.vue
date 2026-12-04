@@ -751,7 +751,7 @@ body,
   align-items: center;
   justify-content: center;
   text-align: center;
-  max-width: 420px;
+  max-width: 500px;
   padding: 24px;
   color: var(--muted);
   font-size: 14px;
