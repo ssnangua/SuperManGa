@@ -22,6 +22,19 @@ pub struct ExtractProgress {
     pub running: Option<usize>,
 }
 
+/// Shared sink for reader extract cache and convert-to-CBZ temp writes.
+pub trait ExtractSink: Send {
+    fn app(&self) -> &AppHandle;
+    fn cancelled(&self) -> bool;
+    fn next_index(&self) -> Option<usize>;
+    fn begin_page(&self, index: usize);
+    fn destination(&self, index: usize, original: &str) -> (PathBuf, String);
+    fn mark_written(&self, index: usize, path: PathBuf);
+    fn succeed(&self, files: Vec<String>);
+    fn fail(&self, message: String);
+    fn abort(&self);
+}
+
 pub struct ExtractJob {
     pub cache: Arc<CacheBackend>,
     pub app: AppHandle,
@@ -60,71 +73,6 @@ impl ExtractJob {
         })
     }
 
-    pub fn cancelled(&self) -> bool {
-        self.cache.is_cancelled()
-    }
-
-    pub fn next_index(&self) -> Option<usize> {
-        self.cache.next_unready()
-    }
-
-    pub fn begin_page(&self, index: usize) {
-        self.cache.set_running(Some(index));
-        self.emit(self.done.load(Ordering::SeqCst), false, None, None, Some(index));
-    }
-
-    pub fn destination(&self, index: usize, original: &str) -> (PathBuf, String) {
-        let name = cache_filename(index, original);
-        (self.work_dir.join(&name), name)
-    }
-
-    pub fn mark_written(&self, index: usize, path: PathBuf) {
-        if let Some(size) = super::measure::file(&path) {
-            super::measure::emit(&self.app, self.session_id, index, size, None);
-        }
-        self.cache.mark(index, path);
-        let done = self.done.fetch_add(1, Ordering::SeqCst) + 1;
-        let running = self.cache.running();
-        self.emit(done, false, None, Some(index), running);
-    }
-
-    pub fn succeed(&self, files: Vec<String>) {
-        if self.cancelled() {
-            self.abort();
-            return;
-        }
-        if let Err(err) = cache::publish(&self.work_dir, &self.final_dir, &files) {
-            self.fail(err);
-            return;
-        }
-        self.cache.remap_prefix(&self.work_dir, &self.final_dir);
-        self.cache.finish(None);
-        self.emit(self.total, true, None, None, None);
-    }
-
-    pub fn fail(&self, message: String) {
-        // Mode switch / reopen cancels then purges the work dir; treat that as abort.
-        if self.cancelled() {
-            self.abort();
-            return;
-        }
-        self.cache.finish(Some(message.clone()));
-        self.emit(
-            self.done.load(Ordering::SeqCst),
-            true,
-            Some(message),
-            None,
-            None,
-        );
-    }
-
-    pub fn abort(&self) {
-        let _ = fs::remove_dir_all(&self.work_dir);
-        self.cache.cancel();
-        // No error payload — cancelled extract must not toast in the UI.
-        self.emit(self.done.load(Ordering::SeqCst), true, None, None, None);
-    }
-
     fn emit(
         &self,
         done: usize,
@@ -145,5 +93,76 @@ impl ExtractJob {
                 running,
             },
         );
+    }
+}
+
+impl ExtractSink for ExtractJob {
+    fn app(&self) -> &AppHandle {
+        &self.app
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cache.is_cancelled()
+    }
+
+    fn next_index(&self) -> Option<usize> {
+        self.cache.next_unready()
+    }
+
+    fn begin_page(&self, index: usize) {
+        self.cache.set_running(Some(index));
+        self.emit(self.done.load(Ordering::SeqCst), false, None, None, Some(index));
+    }
+
+    fn destination(&self, index: usize, original: &str) -> (PathBuf, String) {
+        let name = cache_filename(index, original);
+        (self.work_dir.join(&name), name)
+    }
+
+    fn mark_written(&self, index: usize, path: PathBuf) {
+        if let Some(size) = super::measure::file(&path) {
+            super::measure::emit(&self.app, self.session_id, index, size, None);
+        }
+        self.cache.mark(index, path);
+        let done = self.done.fetch_add(1, Ordering::SeqCst) + 1;
+        let running = self.cache.running();
+        self.emit(done, false, None, Some(index), running);
+    }
+
+    fn succeed(&self, files: Vec<String>) {
+        if self.cancelled() {
+            self.abort();
+            return;
+        }
+        if let Err(err) = cache::publish(&self.work_dir, &self.final_dir, &files) {
+            self.fail(err);
+            return;
+        }
+        self.cache.remap_prefix(&self.work_dir, &self.final_dir);
+        self.cache.finish(None);
+        self.emit(self.total, true, None, None, None);
+    }
+
+    fn fail(&self, message: String) {
+        // Mode switch / reopen cancels then purges the work dir; treat that as abort.
+        if self.cancelled() {
+            self.abort();
+            return;
+        }
+        self.cache.finish(Some(message.clone()));
+        self.emit(
+            self.done.load(Ordering::SeqCst),
+            true,
+            Some(message),
+            None,
+            None,
+        );
+    }
+
+    fn abort(&self) {
+        let _ = fs::remove_dir_all(&self.work_dir);
+        self.cache.cancel();
+        // No error payload — cancelled extract must not toast in the UI.
+        self.emit(self.done.load(Ordering::SeqCst), true, None, None, None);
     }
 }

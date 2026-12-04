@@ -44,6 +44,7 @@ export default defineConfig(() => ({
       input: {
         main: resolve(root, "index.html"),
         log: resolve(root, "log.html"),
+        convert: resolve(root, "convert.html"),
       },
     },
   },

@@ -1,14 +1,14 @@
 mod cache;
-mod cbz;
-mod epub;
-mod extract;
+pub(crate) mod cbz;
+pub(crate) mod epub;
+pub(crate) mod extract;
 mod folder;
 mod measure;
-mod mobi;
+pub(crate) mod mobi;
 pub(crate) mod names;
-mod pdf;
-mod rar;
-mod sevenz;
+pub(crate) mod pdf;
+pub(crate) mod rar;
+pub(crate) mod sevenz;
 mod zip_cd;
 
 use std::path::{Path, PathBuf};
@@ -261,7 +261,7 @@ pub fn open(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ArchiveKind {
+pub(crate) enum ArchiveKind {
     Zip,
     Rar,
     SevenZ,
@@ -269,7 +269,7 @@ enum ArchiveKind {
     Unknown,
 }
 
-fn sniff_archive_kind(path: &Path) -> ArchiveKind {
+pub(crate) fn sniff_archive_kind(path: &Path) -> ArchiveKind {
     use std::io::Read;
     let Ok(mut file) = std::fs::File::open(path) else {
         return ArchiveKind::Unknown;
@@ -455,19 +455,19 @@ fn open_pdf(
             // MediaBox sizes are known up front; background job still rasterizes all pages
             // with current-page priority via CacheBackend::set_priority.
             start_cache(app, path, rels, locale, session_id, &key, &sizes, move |job| {
-                pdf::render_pages(archive_path, page_count, password, job);
+                pdf::render_pages(archive_path, page_count, password, &job);
             })
         }
         pdf::PdfPlan::PdfiumImages { rels } => {
             let archive_path = path.to_path_buf();
             start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
-                pdf::extract_pdfium_images(archive_path, password, job);
+                pdf::extract_pdfium_images(archive_path, password, &job);
             })
         }
         pdf::PdfPlan::Embedded { images } => {
             let rels = pdf::list_rels_for_embedded(&images);
             start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
-                pdf::write_embedded(images, job);
+                pdf::write_embedded(images, &job);
             })
         }
     }
@@ -490,7 +490,7 @@ fn open_mobi(app: AppHandle, path: &Path, locale: &str, session_id: u64) -> Resu
     let rels = listed.rels;
     let key = cache::cache_key(path);
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
-        mobi::extract(archive_path, book, job);
+        mobi::extract(archive_path, book, &job);
     })
 }
 
@@ -595,7 +595,7 @@ fn open_7z(
     let archive_path = path.to_path_buf();
     let key = cache::cache_key(path);
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
-        sevenz::extract(archive_path, originals, password, job);
+        sevenz::extract(archive_path, originals, password, &job);
     })
 }
 
@@ -622,7 +622,7 @@ fn open_rar(
     let password = password.map(str::to_owned);
     let key = cache::cache_key(path);
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
-        rar::extract(archive_path, names, password, job);
+        rar::extract(archive_path, names, password, &job);
     })
 }
 

@@ -235,7 +235,7 @@ zip 里已经带 `SuperManGaData/` 这一层，解压到数据目录的上一级
 SuperManGa/
 ├── package.json              # name: supermanga
 ├── .node-version
-├── index.html / log.html     # Vite 多页入口（根目录为 Vite/Tauri 惯例）
+├── index.html / log.html / convert.html  # Vite 多页入口（根目录为 Vite/Tauri 惯例）
 ├── README.md                 # 中文用户说明（仓库首页）
 ├── docs/
 │   ├── README_en.md / README_ja.md / README_ko.md
@@ -290,6 +290,7 @@ SuperManGa/
         ├── window_state.rs   # 窗口几何恢复；Windows HWND 图标
         ├── system_fonts.rs
         ├── app_log.rs
+        ├── convert/          # 批量转换为 .cbz（单例窗 + 打包）
         ├── ocr_assets.rs
         ├── archive/          # 文件夹 / zip / rar / 7z / epub / pdf / mobi
         ├── data_packs.rs / neural_sr/  # data Release 清单、ORT、推理
@@ -565,6 +566,17 @@ sequenceDiagram
 
 ---
 
+### H) 工具：批量转换为 .cbz
+
+与阅读器会话独立：菜单「工具 → 批量转换为 .cbz」打开应用级单例窗（固定 label `convert`，入口 `convert.html` / `ConvertApp.vue`；Rust 侧 `convert/`）。
+
+- 拖入队列后串行转为同目录 `.cbz`（已是 CBZ 则跳过；未加密 ZIP 改后缀或复制；加密 ZIP / RAR / CBR / 7z / PDF / 电子书则抽图后打包，**保留压缩包内目录结构**）。
+- 打包默认 **Store**（图片已压缩，避免二次 Deflate）。
+- 底栏：「PDF 使用栅格化」、转换后移入回收站、「加密 .cbz」（AES-256，默认关；开启后才显示密码框）。配置写入 `reader.json` 的 `convert` 键。
+- 源文件加密时暂停队列并弹密码框；进度事件 `convert-progress`（UI 显示百分比）。
+
+---
+
 ## 5. 跨平台差异
 
 | 能力 | Windows | macOS | Linux | 备注 |
@@ -613,6 +625,8 @@ node scripts/check-i18n.mjs
 - 文件夹、`.zip`、`.cbz`、`.epub`：打开即可翻页；EPUB 按 spine 抽图（偏固定版式漫画），几乎无图的文字 EPUB 会提示找不到图片。
 - `.rar`、`.cbr`、实体 `.7z`、`.pdf`：解压 / 渲染到缓存并显示进度。
 - `.mobi` / `.azw3` / `.azw`：无 DRM 按资源区抽图；有 DRM 明确拒绝。不支持 KFX。
+
+批量转 `.cbz` 见 [§4 H) 工具](#h-工具批量转换为-cbz)。
 
 解压类进度在底部进度条用 warning 色段显示（优先级：超分/翻译 → 解压 → 量尺寸）。
 

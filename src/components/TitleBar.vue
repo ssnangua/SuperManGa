@@ -77,6 +77,7 @@ import {
   settingsOpen,
   toggleDevtools,
   openLogs,
+  openConvertToCbz,
   toggleTheme,
   toggleTranslationMode,
   shortcutDisplay,
@@ -1102,6 +1103,11 @@ onBeforeUnmount(() => {
           <button type="button" :disabled="!comic" @click="run(openImageInfo)"><Icon name="info" /><span class="label">{{ t('imageInfo') }}</span></button>
           <button type="button" :disabled="!comic" @click="run(() => { void copyImage(); })"><Icon name="copy" /><span class="label">{{ t('copyImage') }}</span><span class="key">{{ shortcutDisplay('copyImage') }}</span></button>
           <button type="button" :disabled="!comic" @click="run(() => { void saveImage(pageIndex); })"><Icon name="save" /><span class="label">{{ t('saveImageAs') }}</span><span class="key">{{ shortcutDisplay('saveImage') }}</span></button>
+          <div class="sep"></div>
+          <button type="button" @click="run(() => { void openConvertToCbz(); })">
+            <Icon name="convert" />
+            <span class="label">{{ t('convertToCbz') }}</span>
+          </button>
         </BarMenu>
       </div>
       <div class="menu-slot" @mouseenter="enter('help')">

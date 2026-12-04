@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main and per-reader log windows",
-  "windows": ["main", "log", "log-*"],
+  "description": "Capability for the main, convert, and per-reader log windows",
+  "windows": ["main", "convert", "log", "log-*"],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",

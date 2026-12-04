@@ -235,7 +235,7 @@ An existing `tools/pack-data/data/{pack}.zip` (and `manifest.json` beside it) is
 SuperManGa/
 ├── package.json              # name: supermanga
 ├── .node-version
-├── index.html / log.html     # Vite multi-page entries (repo-root is Vite/Tauri convention)
+├── index.html / log.html / convert.html  # Vite multi-page entries (repo-root is Vite/Tauri convention)
 ├── README.md                 # Chinese user guide (repo homepage)
 ├── docs/
 │   ├── README_en.md / README_ja.md / README_ko.md
@@ -290,6 +290,7 @@ SuperManGa/
         ├── window_state.rs   # Geometry restore; Windows HWND icons
         ├── system_fonts.rs
         ├── app_log.rs
+        ├── convert/          # Batch convert to .cbz (singleton window + pack)
         ├── ocr_assets.rs
         ├── archive/          # Folder / zip / rar / 7z / epub / pdf / mobi
         ├── data_packs.rs / neural_sr/  # data Release manifest, ORT, infer
@@ -565,6 +566,17 @@ Manual “Check for updates” is not gated on primary; silent startup check and
 
 ---
 
+### H) Tools: batch convert to .cbz
+
+Independent of the reader session: Tools → Batch Convert to .cbz opens an app-wide singleton window (fixed label `convert`; UI `convert.html` / `ConvertApp.vue`; Rust `convert/`).
+
+- Dropped files convert serially to a sibling `.cbz` (skip if already CBZ; plain ZIP rename/copy; encrypted ZIP / RAR / CBR / 7z / PDF / ebooks extract then pack, **preserving archive folder structure**).
+- Packing uses **Store** by default (images are already compressed; avoids a useless Deflate pass).
+- Footer: “Rasterize PDF”, recycle-bin delete of the source, “Encrypt .cbz” (AES-256, off by default; password field only when on). Options persist under the `convert` key in `reader.json`.
+- Encrypted sources pause the queue for a password prompt; progress via `convert-progress` (UI shows percent).
+
+---
+
 ## 5. Cross-platform differences
 
 | Capability | Windows | macOS | Linux | Notes |
@@ -613,6 +625,8 @@ Translation target languages are not limited to UI locales (OCR / translation ma
 - Folders, `.zip`, `.cbz`, `.epub`: ready to page after open; EPUB pulls spine images (fixed-layout manga style); text-heavy EPUBs with almost no images report missing art.
 - `.rar`, `.cbr`, solid `.7z`, `.pdf`: extract / render into cache with progress.
 - `.mobi` / `.azw3` / `.azw`: DRM-free resource-region images; DRM is rejected explicitly. No KFX.
+
+Batch convert to `.cbz` is covered under [§4 H) Tools](#h-tools-batch-convert-to-cbz).
 
 Extract progress is shown as warning-colored seek segments (priority: neural/translate → extract → measure).
 

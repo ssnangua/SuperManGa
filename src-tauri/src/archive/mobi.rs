@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use super::extract::ExtractJob;
+use super::extract::ExtractSink;
 use super::names::tr;
 
 pub struct MobiBook {
@@ -195,7 +195,7 @@ pub fn list(path: &Path, locale: &str) -> Result<Listed, String> {
     })
 }
 
-pub fn extract(path: PathBuf, book: MobiBook, job: ExtractJob) {
+pub fn extract(path: PathBuf, book: MobiBook, job: &dyn ExtractSink) {
     let total = book.ranges.len();
     let mut files = vec![None; total];
     while let Some(index) = job.next_index() {

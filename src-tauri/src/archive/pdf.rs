@@ -18,7 +18,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use pdfium_render::prelude::*;
 use tauri::{AppHandle, Manager};
 
-use super::extract::ExtractJob;
+use super::extract::ExtractSink;
 use super::names::tr;
 
 const MAX_EDGE: f32 = 4096.0;
@@ -215,8 +215,8 @@ fn page_pixel_size(page: &PdfPage<'_>) -> (u32, u32) {
     )
 }
 
-pub fn render_pages(path: PathBuf, page_count: usize, password: Option<String>, job: ExtractJob) {
-    if let Err(err) = render_pages_inner(&path, page_count, password.as_deref(), &job) {
+pub fn render_pages(path: PathBuf, page_count: usize, password: Option<String>, job: &dyn ExtractSink) {
+    if let Err(err) = render_pages_inner(&path, page_count, password.as_deref(), job) {
         if job.cancelled() {
             job.abort();
         } else {
@@ -225,8 +225,8 @@ pub fn render_pages(path: PathBuf, page_count: usize, password: Option<String>, 
     }
 }
 
-pub fn extract_pdfium_images(path: PathBuf, password: Option<String>, job: ExtractJob) {
-    if let Err(err) = extract_pdfium_images_inner(&path, password.as_deref(), &job) {
+pub fn extract_pdfium_images(path: PathBuf, password: Option<String>, job: &dyn ExtractSink) {
+    if let Err(err) = extract_pdfium_images_inner(&path, password.as_deref(), job) {
         if job.cancelled() {
             job.abort();
         } else {
@@ -235,7 +235,7 @@ pub fn extract_pdfium_images(path: PathBuf, password: Option<String>, job: Extra
     }
 }
 
-pub fn write_embedded(images: Vec<EmbeddedImage>, job: ExtractJob) {
+pub fn write_embedded(images: Vec<EmbeddedImage>, job: &dyn ExtractSink) {
     let total = images.len();
     let mut files = vec![None; total];
     let mut remaining: Vec<Option<EmbeddedImage>> = images.into_iter().map(Some).collect();
@@ -250,6 +250,12 @@ pub fn write_embedded(images: Vec<EmbeddedImage>, job: ExtractJob) {
         };
         job.begin_page(index);
         let (dest, name) = job.destination(index, &image.rel);
+        if let Some(parent) = dest.parent() {
+            if let Err(err) = fs::create_dir_all(parent) {
+                job.fail(err.to_string());
+                return;
+            }
+        }
         if let Err(err) = fs::write(&dest, &image.bytes) {
             job.fail(err.to_string());
             return;
@@ -288,9 +294,9 @@ fn list_pdfium_image_rels(document: &PdfDocument<'_>) -> Vec<String> {
 fn extract_pdfium_images_inner(
     path: &Path,
     password: Option<&str>,
-    job: &ExtractJob,
+    job: &dyn ExtractSink,
 ) -> Result<(), String> {
-    let pdfium = try_load_pdfium(&job.app)?;
+    let pdfium = try_load_pdfium(job.app())?;
     let document = pdfium
         .load_pdf_from_file(path, password)
         .map_err(|err| format_pdf_err(err, "en", password.is_some()))?;
@@ -388,9 +394,9 @@ fn render_pages_inner(
     path: &Path,
     page_count: usize,
     password: Option<&str>,
-    job: &ExtractJob,
+    job: &dyn ExtractSink,
 ) -> Result<(), String> {
-    let pdfium = try_load_pdfium(&job.app)?;
+    let pdfium = try_load_pdfium(job.app())?;
     let document = pdfium
         .load_pdf_from_file(path, password)
         .map_err(|err| format_pdf_err(err, "en", password.is_some()))?;

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use unrar_ng::Archive;
 
-use super::extract::ExtractJob;
+use super::extract::ExtractSink;
 use super::names::{is_image, is_junk, normalize_rel};
 use super::{ERR_PASSWORD_INCORRECT, ERR_PASSWORD_REQUIRED};
 
@@ -95,7 +95,12 @@ pub fn verify_password(path: &Path, first_rel: &str, password: Option<&[u8]>) ->
     Ok(())
 }
 
-pub fn extract(path: std::path::PathBuf, rels: Vec<String>, password: Option<String>, job: ExtractJob) {
+pub fn extract(
+    path: std::path::PathBuf,
+    rels: Vec<String>,
+    password: Option<String>,
+    job: &dyn ExtractSink,
+) {
     let mut index_of = HashMap::<String, usize>::new();
     for (index, name) in rels.iter().enumerate() {
         index_of.entry(name.clone()).or_insert(index);

@@ -454,7 +454,7 @@ const defaultSettings = (): Settings => ({
   spreadGap: 0,
   stagePadX: 0,
   stagePadY: 0,
-  spreadEqualHeight: false,
+  spreadEqualHeight: true,
   spreadAlign: "top",
   minimalistShowSeek: true,
   minimalistShowPage: false,
@@ -748,6 +748,9 @@ watch(() => settings.theme, (theme) => {
   if (inTauri()) {
     void getCurrentWindow().setTheme(next).catch(() => {});
     void import("./lib/appLog").then(({ broadcastUiSync }) => broadcastUiSync({ theme: next }));
+    void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
+      syncConvertWindowUi({ theme: next }),
+    );
   }
   const background = settings.backgroundColor.trim().toLowerCase();
   if (themeBackgrounds.has(background)) {
@@ -2541,6 +2544,19 @@ export async function openLogs() {
   }
 }
 
+export async function openConvertToCbz() {
+  if (!inTauri()) return;
+  try {
+    const { openConvertWindow } = await import("./lib/convertWindow");
+    await openConvertWindow(
+      i18n.global.t("convertToCbz"),
+      settings.theme === "light" ? "light" : "dark",
+    );
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function cropPageHalfBlob(logical: number): Promise<Blob> {
   const physical = logicalToPhysical(logical);
   const half = halfOf(logical);
@@ -2796,6 +2812,9 @@ export async function setLocale(next: Locale) {
   await syncTitle();
   if (inTauri()) {
     void import("./lib/appLog").then(({ broadcastUiSync }) => broadcastUiSync({ locale: next }));
+    void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
+      syncConvertWindowUi({ locale: next }),
+    );
   }
 }
 

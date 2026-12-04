@@ -69,6 +69,7 @@ import terminal from "../assets/terminal.svg?raw";
 import lens from "../assets/lens.svg?raw";
 import tools from "../assets/tools.svg?raw";
 import newWindow from "../assets/new_window.svg?raw";
+import convert from "../assets/convert.svg?raw";
 
 function clean(source: string) {
   return source
@@ -148,6 +149,7 @@ const assets: Record<string, string> = {
   lens: clean(lens),
   tools: clean(tools),
   newWindow: clean(newWindow),
+  convert: clean(convert),
 };
 
 defineProps<{ name: string }>();

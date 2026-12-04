@@ -489,6 +489,41 @@ button.grow {
   color: var(--muted);
 }
 
+/* File-drop hint — shared by reader and convert windows. */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drop);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg) 58%, transparent);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+.drop-overlay-frame {
+  display: grid;
+  place-items: center;
+  width: min(420px, 100%);
+  min-height: 160px;
+  padding: 28px 24px;
+  box-sizing: border-box;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 10px 36px color-mix(in srgb, #000 28%, transparent);
+  color: var(--ink);
+  text-align: center;
+}
+
+.drop-overlay-frame strong {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .tag {
   display: inline-flex;
   align-items: center;

@@ -43,6 +43,7 @@ ort = { version = "2.0.0-rc.15", default-features = false, features = ["load-dyn
 lopdf = { version = "0.47", default-features = false }
 # Image clipboard (macOS/Linux WebView ClipboardItem is unreliable).
 arboard = { version = "3", features = ["wayland-data-control"] }
+trash = "5"
 
 [profile.release]
 codegen-units = 1

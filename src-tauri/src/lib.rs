@@ -3,6 +3,7 @@ mod app_log;
 mod archive;
 mod association;
 mod commands;
+mod convert;
 mod data_packs;
 mod instance;
 mod neural_sr;
@@ -89,6 +90,9 @@ pub fn run() {
             app_log::open_log_window,
             app_log::close_log_window,
             app_log::sync_log_window_ui,
+            convert::window::open_convert_window,
+            convert::window::sync_convert_window_ui,
+            convert::convert_one_to_cbz,
             commands::open_path,
             commands::start_measure,
             commands::set_extract_priority,
@@ -148,6 +152,7 @@ pub fn run() {
                 if let tauri::RunEvent::WindowEvent { label, event, .. } = &event {
                     if matches!(event, tauri::WindowEvent::Destroyed)
                         && !app_log::is_log_window_label(label)
+                        && label != convert::window::CONVERT_WINDOW_LABEL
                     {
                         let _ = app_log::close_log_window(app.clone(), label.clone());
                     }

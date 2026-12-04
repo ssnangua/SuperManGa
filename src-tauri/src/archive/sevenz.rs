@@ -5,7 +5,7 @@ use std::path::Path;
 
 use sevenz_rust2::{ArchiveReader, Password};
 
-use super::extract::ExtractJob;
+use super::extract::ExtractSink;
 use super::names::{is_image, is_junk, normalize_rel};
 use super::{ERR_PASSWORD_INCORRECT, ERR_PASSWORD_REQUIRED};
 
@@ -138,7 +138,7 @@ pub fn extract(
     path: std::path::PathBuf,
     originals: Vec<String>,
     password: Option<String>,
-    job: ExtractJob,
+    job: &dyn ExtractSink,
 ) {
     let mut index_of = HashMap::<String, usize>::new();
     for (index, name) in originals.iter().enumerate() {
