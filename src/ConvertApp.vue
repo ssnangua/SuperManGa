@@ -303,12 +303,35 @@ async function hydrateUi() {
   }
 }
 
+const CONVERT_EXTS = new Set([
+  "zip",
+  "cbr",
+  "rar",
+  "7z",
+  "pdf",
+  "epub",
+  "mobi",
+  "azw3",
+  "azw",
+]);
+
+function pathExt(path: string) {
+  const name = fileName(path);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) return "";
+  return name.slice(dot + 1).toLowerCase();
+}
+
+function isConvertiblePath(path: string) {
+  return CONVERT_EXTS.has(pathExt(path));
+}
+
 function enqueuePaths(paths: string[]) {
   const existing = new Set(items.value.map((item) => item.path));
   const batch: QueueItem[] = [];
   for (const path of paths) {
     const trimmed = path.trim();
-    if (!trimmed || existing.has(trimmed)) continue;
+    if (!trimmed || existing.has(trimmed) || !isConvertiblePath(trimmed)) continue;
     existing.add(trimmed);
     batch.push({
       id: nextId++,
@@ -590,10 +613,14 @@ onBeforeUnmount(() => {
           </table>
         </div>
       </template>
-      <p v-else class="convert-empty">
+      <div v-else class="convert-empty">
         <strong>{{ t("convertDropHint") }}</strong>
-        <span>cbz · cbr · zip · rar · 7z · pdf · epub · mobi · azw3 · azw</span>
-      </p>
+        <ul class="convert-empty-formats">
+          <li>{{ t("convertFormatZip") }}</li>
+          <li>{{ t("convertFormatArchive") }}</li>
+          <li>{{ t("convertFormatEbook") }}</li>
+        </ul>
+      </div>
     </div>
 
     <footer class="convert-bar">
@@ -734,6 +761,14 @@ body,
   color: var(--ink);
   font-size: 22px;
   font-weight: 700;
+}
+
+.convert-empty-formats {
+  margin: 0;
+  padding-left: 1.25em;
+  text-align: left;
+  line-height: 1.7;
+  list-style: disc;
 }
 
 .convert-table {

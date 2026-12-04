@@ -236,6 +236,36 @@ export const ARCHIVE_EXTS = [
   "azw",
 ] as const;
 
+const ARCHIVE_EXT_SET = new Set<string>(ARCHIVE_EXTS);
+
+function pathExtension(path: string): string {
+  const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) return "";
+  return name.slice(dot + 1).toLowerCase();
+}
+
+/** Drop/open whitelist: known comic extensions, or a real directory (no-ext files rejected). */
+export async function isOpenableComicPath(path: string): Promise<boolean> {
+  const trimmed = path.trim();
+  if (!trimmed) return false;
+  const ext = pathExtension(trimmed);
+  if (ARCHIVE_EXT_SET.has(ext)) return true;
+  if (ext) return false;
+  try {
+    return await invoke<boolean>("path_is_dir", { path: trimmed });
+  } catch {
+    return false;
+  }
+}
+
+async function firstOpenableComicPath(paths: string[]): Promise<string | undefined> {
+  for (const path of paths) {
+    if (await isOpenableComicPath(path)) return path.trim();
+  }
+  return undefined;
+}
+
 export type ThemeName = "dark" | "light";
 
 export type FitMode = "auto" | "window" | "original" | "fixedWidth" | "originalScale";
@@ -3088,8 +3118,10 @@ export async function boot() {
     if (payload.type === "drop") {
       fileDragActive = false;
       dropping.value = false;
-      const dropped = payload.paths[0];
-      if (dropped) void openComic(dropped);
+      void (async () => {
+        const dropped = await firstOpenableComicPath(payload.paths);
+        if (dropped) void openComic(dropped);
+      })();
     }
   });
   // Persist only — paired log window is closed from Rust on reader Destroyed

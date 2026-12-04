@@ -388,6 +388,12 @@ pub fn path_stamp(path: String, read_subfolder: bool) -> Result<String, String> 
     Ok(parts.join("|"))
 }
 
+/// True when `path` exists and is a directory (for drop whitelist / folder opens).
+#[tauri::command]
+pub fn path_is_dir(path: String) -> bool {
+    PathBuf::from(path).is_dir()
+}
+
 /// Copy a PNG (or other image::*-decodable buffer) to the system clipboard as RGBA.
 /// Prefer this over `navigator.clipboard.write` on macOS/Linux WebViews.
 #[tauri::command]

@@ -110,6 +110,7 @@ pub fn run() {
             commands::set_context_menu,
             commands::apply_file_associations,
             commands::path_stamp,
+            commands::path_is_dir,
             commands::copy_image_to_clipboard,
             commands::relaunch_app,
             update::check_app_update,
