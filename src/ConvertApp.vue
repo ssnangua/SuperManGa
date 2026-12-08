@@ -342,13 +342,14 @@ async function hydrateUi() {
     const store = await load(storePath, { autoSave: false, defaults: {} });
     prefsStore = store;
     const settings = (await store.get(STORE_KEY_SETTINGS)) as
-      | { theme?: string; language?: string }
+      | { theme?: string }
       | null;
     if (settings?.theme === "light" || settings?.theme === "dark") {
       applyTheme(settings.theme);
     }
-    if (settings?.language && isLocale(settings.language)) {
-      locale.value = settings.language;
+    const savedLocale = await store.get("locale");
+    if (typeof savedLocale === "string" && isLocale(savedLocale)) {
+      locale.value = savedLocale;
     }
     const prefs = readConvertPrefs(await store.get(CONVERT_PREFS_KEY));
     if (prefs) {
@@ -697,7 +698,7 @@ onMounted(async () => {
         try {
           await prefsStore.reload({ ignoreDefaults: true });
           const saved = (await prefsStore.get(STORE_KEY_SETTINGS)) as
-            | { theme?: string; language?: string }
+            | { theme?: string }
             | null;
           if (saved?.theme === "light" || saved?.theme === "dark") {
             applyTheme(saved.theme);
@@ -705,8 +706,6 @@ onMounted(async () => {
           const savedLocale = await prefsStore.get("locale");
           if (typeof savedLocale === "string" && isLocale(savedLocale)) {
             locale.value = savedLocale;
-          } else if (saved?.language && isLocale(saved.language)) {
-            locale.value = saved.language;
           }
         } catch {
           // ignore

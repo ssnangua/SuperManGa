@@ -151,10 +151,15 @@ pub fn bootstrap_from_args() -> Option<Bootstrap> {
 }
 
 /// Reader-side: focus existing tool process or spawn one.
-pub fn open(spec: &ToolSpec, title: String, theme: Option<String>) -> Result<(), String> {
+pub fn open(
+    spec: &ToolSpec,
+    title: String,
+    theme: Option<String>,
+    locale: Option<String>,
+) -> Result<(), String> {
     let req = ToolRequest {
         theme,
-        locale: None,
+        locale,
         title: if title.is_empty() {
             None
         } else {

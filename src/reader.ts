@@ -2916,6 +2916,7 @@ export async function openConvertToCbz() {
     await openConvertWindow(
       i18n.global.t("convertToCbz"),
       settings.theme === "light" ? "light" : "dark",
+      i18n.global.locale.value,
     );
   } catch (error) {
     console.error(error);

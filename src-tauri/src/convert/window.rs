@@ -12,10 +12,11 @@ pub async fn open_convert_window(
     _app: AppHandle,
     title: String,
     theme: Option<String>,
+    locale: Option<String>,
 ) -> Result<(), String> {
     // Keep async: historically required for in-process WebviewWindowBuilder on Windows;
     // spawn/focus is cheap and stays off the sync IPC path.
-    tool_process::open(&CONVERT, title, theme)
+    tool_process::open(&CONVERT, title, theme, locale)
 }
 
 #[tauri::command]

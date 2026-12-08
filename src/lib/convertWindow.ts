@@ -7,9 +7,10 @@ function inTauri(): boolean {
 export async function openConvertWindow(
   title: string,
   theme: "dark" | "light" = "dark",
+  locale?: string,
 ) {
   if (!inTauri()) return;
-  await invoke("open_convert_window", { title, theme });
+  await invoke("open_convert_window", { title, theme, locale: locale ?? null });
 }
 
 export async function syncConvertWindowUi(payload: {
