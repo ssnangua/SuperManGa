@@ -6,13 +6,15 @@ import {
 } from "../ocr/engines";
 import { normalizeTextDetectorId } from "../ocr/detectors";
 import type {
+  SharedTranslationSettings,
   TranslationAiProfile,
   TranslationProviderId,
+  TranslationSessionPrefs,
   TranslationSettings,
   TranslationTextAlign,
   TranslationTextDirection,
 } from "./types";
-import { TRANSLATION_PROVIDER_IDS } from "./types";
+import { TRANSLATION_PROVIDER_IDS, TRANSLATION_SESSION_KEYS } from "./types";
 
 export const DEFAULT_TRANSLATION_AI_MAX_TOKENS = 2048;
 export const DEFAULT_TEXT_FONT_SIZE = 26;
@@ -205,4 +207,25 @@ export function mergeTranslationSettings(
     active.endpoint.maxTokens = merged.aiMaxTokens;
   }
   return merged;
+}
+
+/** Window-local translation prefs for `reader.translation`. */
+export function pickTranslationSessionPrefs(
+  settings: Partial<TranslationSettings> | null | undefined,
+): TranslationSessionPrefs {
+  const merged = mergeTranslationSettings(settings);
+  const out = {} as TranslationSessionPrefs;
+  for (const key of TRANSLATION_SESSION_KEYS) {
+    out[key] = merged[key] as never;
+  }
+  return out;
+}
+
+/** Shared `settings.translation` payload (session picks removed). */
+export function stripTranslationSessionPrefs(
+  settings: TranslationSettings,
+): SharedTranslationSettings {
+  const next = { ...settings } as Record<string, unknown>;
+  for (const key of TRANSLATION_SESSION_KEYS) delete next[key];
+  return next as SharedTranslationSettings;
 }

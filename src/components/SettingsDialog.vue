@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { type MessageKey } from "../i18n";
 import { notifyError, notifyInfo, notifySuccess } from "../lib/appToast";
@@ -32,6 +32,8 @@ import {
   globalBusyText,
   inTauri,
   refreshShellIntegration,
+  reloadPasswordBookFromDisk,
+  savePasswordBookList,
   setContextMenuEnabled,
   settings,
   settingsActiveTab,
@@ -41,19 +43,34 @@ import {
 import AppCheckbox from "./AppCheckbox.vue";
 import AppModal from "./AppModal.vue";
 import HexColorField from "./HexColorField.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 import NeuralSettingsPanel from "./NeuralSettingsPanel.vue";
+import PasswordBookDialog from "./PasswordBookDialog.vue";
 import ProxySettingsPanel from "./ProxySettingsPanel.vue";
 import RadioGroup from "./RadioGroup.vue";
 import SwitchToggle from "./SwitchToggle.vue";
 import TranslationSettingsPanel from "./TranslationSettingsPanel.vue";
+import AppButton from "./AppButton.vue";
+import AppInput from "./AppInput.vue";
 const { t } = useI18n();
+
+const passwordBookOpen = ref(false);
+
+async function loadPasswordBookForDialog() {
+  return reloadPasswordBookFromDisk();
+}
+
+async function savePasswordBookForDialog(book: string[]) {
+  await savePasswordBookList(book);
+}
 
 const shellSupported = ref(false);
 const assocBusy = ref(false);
 const assocSelected = ref<string[]>([]);
 const cacheDirDraft = ref("");
 const tabScroller = ref<HTMLElement | null>(null);
+const settingsHasYScroll = ref(false);
+let tabScrollerObserver: ResizeObserver | null = null;
 const manifestBusy = ref(false);
 const comicCacheBytes = ref(0);
 const upscaledCacheBytes = ref(0);
@@ -67,9 +84,37 @@ function formatBytes(value: number) {
   return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+function syncSettingsScrollPad() {
+  const el = tabScroller.value;
+  settingsHasYScroll.value = !!el && el.scrollHeight > el.clientHeight + 1;
+}
+
+function bindTabScrollerObserver(open: boolean) {
+  tabScrollerObserver?.disconnect();
+  tabScrollerObserver = null;
+  if (!open) {
+    settingsHasYScroll.value = false;
+    return;
+  }
+  void nextTick(() => {
+    const el = tabScroller.value;
+    if (!el) {
+      settingsHasYScroll.value = false;
+      return;
+    }
+    tabScrollerObserver = new ResizeObserver(() => syncSettingsScrollPad());
+    tabScrollerObserver.observe(el);
+    for (const child of el.children) {
+      if (child instanceof HTMLElement) tabScrollerObserver.observe(child);
+    }
+    syncSettingsScrollPad();
+  });
+}
+
 function resetTabScroll() {
   void nextTick(() => {
     if (tabScroller.value) tabScroller.value.scrollTop = 0;
+    syncSettingsScrollPad();
   });
 }
 
@@ -281,6 +326,7 @@ async function resetCacheDir() {
 }
 
 watch(settingsOpen, async (open) => {
+  bindTabScrollerObserver(open);
   if (!open) return;
   resetTabScroll();
   if (!inTauri()) {
@@ -306,7 +352,14 @@ watch(settingsOpen, async (open) => {
 
 watch(settingsActiveTab, (tab) => {
   resetTabScroll();
+  // Tab pane swap changes scroll height; re-observe the new pane root.
+  if (settingsOpen.value) bindTabScrollerObserver(true);
   if (settingsOpen.value && tab === "general") void refreshDataCacheSizes();
+});
+
+onBeforeUnmount(() => {
+  tabScrollerObserver?.disconnect();
+  tabScrollerObserver = null;
 });
 
 function groupChecked(exts: readonly string[]) {
@@ -393,7 +446,11 @@ async function applyAssociations() {
         </button>
       </div>
 
-      <div ref="tabScroller" class="app-tab-scroller">
+      <div
+        ref="tabScroller"
+        class="app-tab-scroller"
+        :class="{ 'has-y-scroll': settingsHasYScroll }"
+      >
         <div v-if="settingsActiveTab === 'general'" class="app-tab-pane" role="tabpanel">
           <div class="settings-body">
             <div class="settings-row">
@@ -413,12 +470,12 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("historyCount") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.historyCount"
                   type="number"
                   min="0"
                   max="99"
-                />
+                 />
               </div>
               <p class="settings-hint">{{ t("historyCountHint") }}</p>
             </div>
@@ -440,40 +497,65 @@ async function applyAssociations() {
             </div>
           </div>
           <div class="settings-body">
+            <div class="settings-row">
+              <div class="settings-row-main">
+                <span class="settings-label">{{ t("passwordBookEnabled") }}</span>
+                <div class="settings-row-controls">
+                  <AppButton
+                    v-if="settings.passwordBookEnabled"
+                    plain
+                    @click="passwordBookOpen = true"
+                  >
+                    {{ t("passwordBookManage") }}
+                  </AppButton>
+                  <SwitchToggle v-model="settings.passwordBookEnabled" />
+                </div>
+              </div>
+              <p class="settings-hint">{{ t("passwordBookEnabledHint") }}</p>
+            </div>
+          </div>
+          <div class="settings-body">
             <div class="form-row form-row-label-wide">
               <span>{{ t("cacheDir") }}</span>
-              <div class="input-button-group">
-                <input
+              <div class="cache-dir-controls">
+                <AppInput
                   v-model="cacheDirDraft"
                   type="text"
                   @keydown.enter.prevent="onCacheBlur"
                   @blur="onCacheBlur"
-                />
-                <button
-                  type="button"
-                  class="input-group-btn"
-                  :title="t('chooseDirectory')"
-                  @click="pickCacheDir"
                 >
-                  <Icon name="folderOpen" />
-                </button>
-                <button type="button" class="input-group-reset" @click="resetCacheDir">
+                  <template #append>
+                    <AppButton
+                      plain
+                      :title="t('chooseDirectory')"
+                      @click="pickCacheDir"
+                    >
+                      <AppIcon name="folderOpen" />
+                    </AppButton>
+                  </template>
+                </AppInput>
+                <AppButton
+                  plain
+                  class="cache-dir-reset"
+                  @click="resetCacheDir"
+                >
                   {{ t("cacheDirReset") }}
-                </button>
+                </AppButton>
               </div>
             </div>
             <div class="form-row form-row-label-wide">
               <span>{{ t("comicCache") }}</span>
               <div class="action-with-size">
                 <span v-if="comicCacheBytes > 0" class="size-hint muted">{{ formatBytes(comicCacheBytes) }}</span>
-                <button
-                  type="button"
-                  class="hover-warning"
+                <AppButton
+                  plain
+                  type="warning"
+                  type-on-hover
                   :disabled="comicCacheBytes <= 0"
                   @click="onClearComicCache"
                 >
                   {{ t("clearCache") }}
-                </button>
+                </AppButton>
               </div>
             </div>
             <p class="settings-hint">{{ t("comicCacheHint") }}</p>
@@ -481,28 +563,30 @@ async function applyAssociations() {
               <span>{{ t("upscaledImageCache") }}</span>
               <div class="action-with-size">
                 <span v-if="upscaledCacheBytes > 0" class="size-hint muted">{{ formatBytes(upscaledCacheBytes) }}</span>
-                <button
-                  type="button"
-                  class="hover-warning"
+                <AppButton
+                  plain
+                  type="warning"
+                  type-on-hover
                   :disabled="upscaledCacheBytes <= 0"
                   @click="onClearUpscaledCache"
                 >
                   {{ t("clearCache") }}
-                </button>
+                </AppButton>
               </div>
             </div>
             <div class="form-row form-row-label-wide">
               <span>{{ t("ocrCache") }}</span>
               <div class="action-with-size">
                 <span v-if="ocrCacheBytes > 0" class="size-hint muted">{{ formatBytes(ocrCacheBytes) }}</span>
-                <button
-                  type="button"
-                  class="hover-warning"
+                <AppButton
+                  plain
+                  type="warning"
+                  type-on-hover
                   :disabled="ocrCacheBytes <= 0"
                   @click="onClearOcrCache"
                 >
                   {{ t("clearCache") }}
-                </button>
+                </AppButton>
               </div>
             </div>
           </div>
@@ -511,18 +595,17 @@ async function applyAssociations() {
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("fetchDataManifestOnStartup") }}</span>
                 <div class="settings-row-controls">
-                  <button
+                  <AppButton
                     v-if="!settings.fetchDataManifestOnStartup"
-                    type="button"
                     :disabled="manifestBusy"
                     @click="onFetchDataManifest"
                   >
                     <span v-if="manifestBusy" class="busy-label">
-                      <Icon name="loadingDotsRotate" />
+                      <AppIcon name="loadingDotsRotate" />
                       {{ t("fetchDataManifest") }}
                     </span>
                     <template v-else>{{ t("fetchDataManifest") }}</template>
-                  </button>
+                  </AppButton>
                   <SwitchToggle v-model="settings.fetchDataManifestOnStartup" />
                 </div>
               </div>
@@ -532,18 +615,17 @@ async function applyAssociations() {
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("checkUpdateOnStartup") }}</span>
                 <div class="settings-row-controls">
-                  <button
+                  <AppButton
                     v-if="!settings.checkUpdateOnStartup"
-                    type="button"
                     :disabled="updateUi.phase === 'checking'"
                     @click="void checkForUpdates()"
                   >
                     <span v-if="updateUi.phase === 'checking'" class="busy-label">
-                      <Icon name="loadingDotsRotate" />
+                      <AppIcon name="loadingDotsRotate" />
                       {{ t("checkForUpdates") }}
                     </span>
                     <template v-else>{{ t("checkForUpdates") }}</template>
-                  </button>
+                  </AppButton>
                   <SwitchToggle v-model="settings.checkUpdateOnStartup" />
                 </div>
               </div>
@@ -562,34 +644,34 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("stagePadX") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.stagePadX"
                   type="number"
                   min="0"
                   max="400"
-                />
+                 />
               </div>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("stagePadY") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.stagePadY"
                   type="number"
                   min="0"
                   max="400"
-                />
+                 />
               </div>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("spreadGap") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.spreadGap"
                   type="number"
                   min="0"
                   max="200"
-                />
+                 />
               </div>
               <p class="settings-hint">{{ t("spreadGapHint") }}</p>
             </div>
@@ -625,12 +707,12 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("scrollDelta") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.scrollDelta"
                   type="number"
                   min="1"
                   max="400"
-                />
+                 />
               </div>
               <p class="settings-hint">{{ t("scrollDeltaHint") }}</p>
             </div>
@@ -638,7 +720,7 @@ async function applyAssociations() {
 
           <div class="settings-body">
             <h3 class="settings-section-title">
-              <Icon name="play" />
+              <AppIcon name="play" />
               {{ t("settingsBlockPlay") }}
             </h3>
             <div class="settings-row">
@@ -655,22 +737,22 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("playStep") }}</span>
-                <input
+                <AppInput
                   v-if="settings.playScrollMode === 'smooth'"
                   v-model.number="settings.playSmoothStep"
                   type="number"
                   min="1"
                   max="400"
-                />
+                 />
                 <div v-else class="play-step-controls">
                   <span class="play-step-slot">
-                    <input
+                    <AppInput
                       v-if="settings.playIntervalStepMode === 'custom'"
                       v-model.number="settings.playIntervalStep"
                       type="number"
                       min="1"
                       max="2000"
-                    />
+                     />
                   </span>
                   <RadioGroup
                     v-model="settings.playIntervalStepMode"
@@ -683,35 +765,35 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("playInterval") }}</span>
-                <input
+                <AppInput
                   v-model.number="playIntervalModel"
                   type="number"
                   min="1"
                   :max="settings.playScrollMode === 'interval' ? 10000 : 1000"
-                />
+                 />
               </div>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("playAfterScrollPage") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.playAfterScrollPageMs"
                   type="number"
                   min="0"
                   max="60000"
-                />
+                 />
               </div>
               <p class="settings-hint">{{ t("playAfterScrollPageHint") }}</p>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("playNoScrollPage") }}</span>
-                <input
+                <AppInput
                   v-model.number="settings.playNoScrollPageMs"
                   type="number"
                   min="1"
                   max="60000"
-                />
+                 />
               </div>
               <p class="settings-hint">{{ t("playNoScrollPageHint") }}</p>
             </div>
@@ -719,7 +801,7 @@ async function applyAssociations() {
 
           <div class="settings-body">
             <h3 class="settings-section-title">
-              <Icon name="modeDouble" />
+              <AppIcon name="modeDouble" />
               {{ t("settingsBlockSpread") }}
             </h3>
             <div class="settings-row">
@@ -744,7 +826,7 @@ async function applyAssociations() {
 
           <div class="settings-body">
             <h3 class="settings-section-title">
-              <Icon name="minimalist" />
+              <AppIcon name="minimalist" />
               {{ t("settingsBlockMinimalist") }}
             </h3>
             <div class="settings-row">
@@ -765,7 +847,7 @@ async function applyAssociations() {
 
           <div class="settings-body">
             <h3 class="settings-section-title">
-              <Icon name="full" />
+              <AppIcon name="full" />
               {{ t("settingsBlockFullscreen") }}
             </h3>
             <div class="settings-row">
@@ -839,26 +921,33 @@ async function applyAssociations() {
               </div>
             </div>
             <div class="assoc-actions">
-              <button type="button" @click="suggestAssoc">{{ t("assocSuggest") }}</button>
-              <button type="button" @click="selectAllAssoc">{{ t("selectAll") }}</button>
-              <button type="button" @click="deselectAllAssoc">{{ t("deselectAll") }}</button>
-              <button
-                class="primary"
-                type="button"
+              <AppButton @click="suggestAssoc">{{ t("assocSuggest") }}</AppButton>
+              <AppButton @click="selectAllAssoc">{{ t("selectAll") }}</AppButton>
+              <AppButton @click="deselectAllAssoc">{{ t("deselectAll") }}</AppButton>
+              <AppButton
+                type="primary"
                 :disabled="assocBusy"
                 @click="applyAssociations"
               >
                 {{ t("apply") }}
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
       </div>
     </div>
   </AppModal>
+
+  <PasswordBookDialog
+    v-model="passwordBookOpen"
+    :load-book="loadPasswordBookForDialog"
+    :save-book="savePasswordBookForDialog"
+  />
 </template>
 
 <style>
+/* Unscoped on purpose: shared settings layout (.settings-body, .form-row, titles/hints)
+   is reused by NeuralSettingsPanel / RuntimeSettingsBlock / asset dialogs. */
 .app-modal-panel.settings-dialog,
 .app-modal-panel.shortcuts-dialog,
 .app-modal-panel.assets-dialog,
@@ -930,9 +1019,13 @@ button.app-tab.on:not(:disabled) {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 16px 12px 0 0;
+  padding: 16px 0 0;
   display: flex;
   flex-direction: column;
+}
+
+.app-tab-scroller.has-y-scroll {
+  padding-right: 12px;
 }
 
 .app-tab-pane {
@@ -960,8 +1053,8 @@ button.app-tab.on:not(:disabled) {
   color: var(--ink);
 }
 
-.settings-section-title .asset-icon,
-.settings-section-title .asset-icon svg {
+.settings-section-title .app-icon,
+.settings-section-title .app-icon svg {
   width: 16px;
   height: 16px;
 }
@@ -1014,11 +1107,12 @@ button.app-tab.on:not(:disabled) {
 
 .app-modal-panel.settings-dialog
   .settings-row-main
-  > :is(input[type="text"], input[type="password"], select, .app-custom-select) {
+  > :is(input[type="text"], input[type="password"], select, .app-select) {
   width: 140px;
 }
 
-.app-modal-panel.settings-dialog .settings-row-main > input[type="number"] {
+.app-modal-panel.settings-dialog .settings-row-main > input[type="number"],
+.app-modal-panel.settings-dialog .settings-row-main > .app-input[type="number"] {
   width: 80px;
 }
 
@@ -1053,7 +1147,7 @@ button.app-tab.on:not(:disabled) {
   width: 100%;
 }
 
-.app-modal-panel .form-row .app-custom-select,
+.app-modal-panel .form-row .app-select,
 .app-modal-panel .form-row .settings-controls-row {
   width: 100%;
   min-width: 0;
@@ -1068,8 +1162,8 @@ button.app-tab.on:not(:disabled) {
   min-width: 0;
 }
 
-.settings-controls-row .app-custom-select,
-.settings-controls-row .suggest-input {
+.settings-controls-row .app-select,
+.settings-controls-row .app-suggest-input {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -1100,7 +1194,8 @@ button.app-tab.on:not(:disabled) {
   flex: none;
 }
 
-.play-step-slot > input[type="number"] {
+.play-step-slot > input[type="number"],
+.play-step-slot > .app-input[type="number"] {
   width: 80px;
 }
 
@@ -1143,18 +1238,6 @@ button.app-tab.on:not(:disabled) {
   background: var(--field);
 }
 
-.app-modal-panel.settings-dialog button.primary:not(:disabled) {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-
-.app-modal-panel.settings-dialog button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: #fff;
-  border-color: var(--accent-hover);
-}
-
 .neural-settings,
 .settings-form {
   display: flex;
@@ -1166,6 +1249,50 @@ button.app-tab.on:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* Shared by NeuralSettingsPanel / RuntimeSettingsBlock / Proxy head rows. */
+.asset-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0;
+  border-top: none;
+}
+
+.asset-row .settings-section-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.runtime-settings-row,
+.neural-models .asset-row {
+  align-items: center;
+}
+
+.neural-models .asset-row:last-child {
+  padding-bottom: 0;
+}
+
+.asset-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.busy-label {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+}
+
+.busy-label .app-icon,
+.busy-label .app-icon svg {
+  width: 22px;
+  height: 14px;
 }
 
 /* Beat `.app-modal-panel label { display:flex; space-between }` + fixed 180px inputs */
@@ -1204,15 +1331,34 @@ button.app-tab.on:not(:disabled) {
   box-sizing: border-box;
 }
 
-.app-modal-panel .form-row .input-button-group,
+.app-modal-panel .form-row .cache-dir-controls,
 .app-modal-panel .form-row .proxy-test-row,
 .app-modal-panel .form-row .password-row,
 .app-modal-panel .form-row .neural-hf-mirror-input,
-.app-modal-panel .form-row .suggest-input {
+.app-modal-panel .form-row .app-suggest-input,
+.app-modal-panel .form-row .app-input-group {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
   justify-self: stretch;
+}
+
+.cache-dir-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cache-dir-controls > .app-input-group {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cache-dir-reset {
+  flex: 0 0 auto;
+  align-self: stretch;
+  white-space: nowrap;
 }
 
 .app-modal-panel .form-row > button,
@@ -1258,13 +1404,14 @@ button.app-tab.on:not(:disabled) {
   width: 100%;
 }
 
-.app-modal-panel .form-row input.neural-target-size-input[type="number"] {
+.app-modal-panel .form-row input.neural-target-size-input[type="number"],
+.app-modal-panel .form-row .neural-target-size-input.app-input {
   width: 80px;
   max-width: 100%;
   justify-self: end;
 }
 
-.app-modal-panel .form-row .neural-hf-mirror-input .suggest-input-field {
+.app-modal-panel .form-row .neural-hf-mirror-input .app-suggest-input-field {
   width: 100%;
 }
 
@@ -1311,8 +1458,8 @@ button.app-tab.on:not(:disabled) {
   min-width: 36px;
 }
 
-.icon-only .asset-icon,
-.icon-only .asset-icon svg {
+.icon-only .app-icon,
+.icon-only .app-icon svg {
   width: 16px;
   height: 16px;
 }
@@ -1323,14 +1470,14 @@ button.app-tab.on:not(:disabled) {
   gap: 6px;
 }
 
-.connection-test-btn .asset-icon,
-.connection-test-btn .asset-icon svg {
+.connection-test-btn .app-icon,
+.connection-test-btn .app-icon svg {
   width: 16px;
   height: 16px;
 }
 
-.connection-test-btn .asset-icon.spinning,
-.connection-test-btn .spinning.asset-icon {
+.connection-test-btn .app-icon.spinning,
+.connection-test-btn .spinning.app-icon {
   animation: connection-test-spin 0.65s linear infinite;
 }
 
@@ -1387,7 +1534,8 @@ button.app-tab.on:not(:disabled) {
 
 /* Sit hint under its control/title (8px), same as .settings-row gap; body gap keeps 16px to next. */
 .settings-body > .form-row + .settings-hint,
-.settings-body > .settings-section-title + .settings-hint {
+.settings-body > .settings-section-title + .settings-hint,
+.settings-body > .asset-row + .settings-hint {
   margin-top: -8px;
   margin-bottom: 0;
 }

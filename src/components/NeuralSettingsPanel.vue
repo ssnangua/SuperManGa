@@ -17,6 +17,8 @@ import {
   neuralBatchPaused,
 } from "../lib/render/neural";
 import { isNeuralProfile, neuralAssetId } from "../lib/render/profile";
+import AppButton from "./AppButton.vue";
+import AppInput from "./AppInput.vue";
 import RuntimeSettingsBlock from "./RuntimeSettingsBlock.vue";
 
 const { t } = useI18n();
@@ -68,9 +70,9 @@ onMounted(() => {
       <div class="asset-row">
         <h3 class="settings-section-title">{{ t("neuralSectionModels") }}</h3>
         <div class="asset-actions">
-          <button type="button" @click="neuralAssetsOpen = true">
+          <AppButton @click="neuralAssetsOpen = true">
             {{ t("neuralModelsManage") }}
-          </button>
+          </AppButton>
         </div>
       </div>
     </div>
@@ -79,7 +81,7 @@ onMounted(() => {
       <h3 class="settings-section-title">{{ t("neuralSectionBehavior") }}</h3>
       <div class="form-row">
         <span>{{ t("neuralTargetSize") }}</span>
-        <input
+        <AppInput
           v-model.number="settings.neuralTargetSize"
           class="neural-target-size-input"
           type="number"

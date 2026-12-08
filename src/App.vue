@@ -8,7 +8,7 @@ import AppToastHost from "./components/AppToastHost.vue";
 import DetectorAssetsDialog from "./components/DetectorAssetsDialog.vue";
 import NeuralAssetsDialog from "./components/NeuralAssetsDialog.vue";
 import OcrAssetsDialog from "./components/OcrAssetsDialog.vue";
-import PdfPasswordDialog from "./components/PdfPasswordDialog.vue";
+import FilePasswordDialog from "./components/FilePasswordDialog.vue";
 import RestartRequiredDialog from "./components/RestartRequiredDialog.vue";
 import UpdateAvailableDialog from "./components/UpdateAvailableDialog.vue";
 import PageView from "./components/PageView.vue";
@@ -23,7 +23,8 @@ import TitleBar from "./components/TitleBar.vue";
 import ThumbnailsView from "./components/ThumbnailsView.vue";
 import Toolbar from "./components/Toolbar.vue";
 import ScrollView from "./components/ScrollView.vue";
-import Icon from "./components/Icon.vue";
+import AppButton from "./components/AppButton.vue";
+import AppIcon from "./components/AppIcon.vue";
 import LoadingDotsBounce from "./components/LoadingDotsBounce.vue";
 import { bindMenuHot } from "./lib/menuHot";
 import {
@@ -297,8 +298,8 @@ function clearAlt() {
           <strong>{{ t('emptyTitle') }}</strong>
           <span>cbz · cbr · zip · rar · 7z · pdf · epub · mobi · azw3 · azw</span>
           <span class="empty-actions">
-            <button type="button" @click="openArchiveDialog"><Icon name="open" />{{ t('openArchive') }}</button>
-            <button type="button" @click="openFolderDialog"><Icon name="folderOpen" />{{ t('openFolder') }}</button>
+            <AppButton @click="openArchiveDialog"><AppIcon name="open" />{{ t('openArchive') }}</AppButton>
+            <AppButton @click="openFolderDialog"><AppIcon name="folderOpen" />{{ t('openFolder') }}</AppButton>
           </span>
         </p>
         <ThumbnailsView
@@ -379,7 +380,7 @@ function clearAlt() {
     <ChapterRuleDialog />
     <AboutDialog />
     <ImageInfoDialog />
-    <PdfPasswordDialog />
+    <FilePasswordDialog />
     <RestartRequiredDialog />
     <UpdateAvailableDialog />
     <div v-if="globalBusy" class="global-busy" role="status" aria-live="polite">
@@ -392,6 +393,7 @@ function clearAlt() {
 </template>
 
 <style>
+/* Window shell: reaches child roots (.menubar, .scroll-view, overlay scrollbar, …). */
 .app {
   position: relative;
   height: 100%;

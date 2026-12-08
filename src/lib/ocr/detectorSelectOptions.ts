@@ -1,5 +1,5 @@
 import { i18n, type MessageKey } from "../../i18n";
-import type { AppSelectOption } from "../../components/AppCustomSelect.vue";
+import type { AppSelectOption } from "../../components/AppSelect.vue";
 import {
   TEXT_DETECTORS,
   textDetectorMeta,

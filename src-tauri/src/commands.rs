@@ -411,3 +411,22 @@ pub fn copy_image_to_clipboard(png: Vec<u8>) -> Result<(), String> {
         })
         .map_err(|err| format!("clipboard set_image: {err}"))
 }
+
+/// Try password-book entries against an encrypted archive/PDF (no full open).
+#[tauri::command]
+pub async fn try_archive_passwords(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    path: String,
+    passwords: Vec<String>,
+    locale: String,
+) -> Result<archive::TryArchivePasswordsResult, String> {
+    let owner = window.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::app_log::scope(owner, || {
+            archive::try_passwords(&app, std::path::Path::new(&path), &passwords, &locale)
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}

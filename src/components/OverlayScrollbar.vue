@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
   <div v-show="yNeed && xNeed" class="overlay-sb overlay-sb-corner" />
 </template>
 
-<style>
+<style scoped>
 .overlay-sb {
   position: absolute;
   pointer-events: auto;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watchEffect } from "vue";
+import { computed, ref, useAttrs, watchEffect } from "vue";
 
 const modelValue = defineModel<boolean>({ default: false });
 
@@ -7,18 +7,25 @@ const props = withDefaults(
   defineProps<{
     label?: string;
     disabled?: boolean;
-    ariaLabel?: string;
     indeterminate?: boolean;
   }>(),
   {
     label: "",
     disabled: false,
-    ariaLabel: "",
     indeterminate: false,
   },
 );
 
+defineOptions({ inheritAttrs: false });
+
+const attrs = useAttrs();
 const inputRef = ref<HTMLInputElement | null>(null);
+
+const inputAriaLabel = computed(() => {
+  const fromAttr = attrs["aria-label"];
+  if (typeof fromAttr === "string" && fromAttr.trim()) return fromAttr;
+  return props.label || undefined;
+});
 
 watchEffect(() => {
   if (inputRef.value) inputRef.value.indeterminate = props.indeterminate;
@@ -28,14 +35,14 @@ watchEffect(() => {
 <template>
   <label
     class="checkbox"
-    :class="{ 'checkbox--disabled': disabled }"
+    :class="[{ 'checkbox--disabled': disabled }, attrs.class]"
   >
     <input
       ref="inputRef"
       v-model="modelValue"
       type="checkbox"
       :disabled="disabled"
-      :aria-label="ariaLabel || label || undefined"
+      :aria-label="inputAriaLabel"
     />
     <span v-if="label || $slots.default" class="checkbox-label">
       <slot>{{ label }}</slot>
@@ -43,8 +50,7 @@ watchEffect(() => {
   </label>
 </template>
 
-<style>
-/* Checkbox. */
+<style scoped>
 .checkbox {
   display: inline-flex;
   align-items: center;
@@ -120,12 +126,5 @@ watchEffect(() => {
   background: #ffffff;
   border-radius: 1px;
   transform: translate(-50%, -50%) scale(1);
-}
-
-.app-modal-panel label.checkbox {
-  display: inline-flex;
-  justify-content: flex-start;
-  width: fit-content;
-  gap: 6px;
 }
 </style>

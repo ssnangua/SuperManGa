@@ -377,7 +377,7 @@ function textStyle(region: OcrRegion) {
   </div>
 </template>
 
-<style>
+<style scoped>
 .ocr-overlay {
   position: absolute;
   inset: 0;

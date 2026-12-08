@@ -6,7 +6,8 @@
 //! Debug builds always use OS app data.
 //!
 //! Layout under the root:
-//! - `reader.json`    settings / window state (plugin-store)
+//! - `reader.json`    settings / reader / convert / window (plugin-store)
+//! - `history.json`   recent-open list (plugin-store; high churn)
 //! - `comic-cache/`   archive extract / PDF render pages
 //! - `convert-tmp/`   batch convert scratch (user-driven temp, migrates with data root)
 //! - `data/`          versioned runtime / detector / OCR / neural packs + manifest.json
@@ -34,6 +35,7 @@ pub const DIR_OCR_CACHE: &str = "ocr-cache";
 pub const DIR_PDFIUM: &str = "pdfium";
 pub const DIR_IPC: &str = "ipc";
 pub const STORE_FILE: &str = "reader.json";
+pub const HISTORY_STORE_FILE: &str = "history.json";
 pub const SECRETS_DIR: &str = "secrets";
 
 /// Matches `tauri.conf.json` `identifier` (OS app-data folder name).
@@ -48,7 +50,7 @@ const ALL_SUBDIRS: &[&str] = &[
     DIR_PDFIUM,
 ];
 
-const CONFIG_NAMES: &[&str] = &[STORE_FILE];
+const CONFIG_NAMES: &[&str] = &[STORE_FILE, HISTORY_STORE_FILE];
 const LOCATOR_NAME: &str = "data-root.json";
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -164,6 +166,11 @@ pub fn resolve_root(app: &AppHandle) -> Result<PathBuf, String> {
 /// Absolute path to `reader.json` inside the data root.
 pub fn reader_store_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(resolve_root(app)?.join(STORE_FILE))
+}
+
+/// Absolute path to `history.json` inside the data root.
+pub fn history_store_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(resolve_root(app)?.join(HISTORY_STORE_FILE))
 }
 
 /// `{dataRoot}/{name}`, creating the directory.
@@ -439,6 +446,11 @@ pub fn get_default_data_dir(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn get_reader_store_path(app: AppHandle) -> Result<String, String> {
     Ok(reader_store_path(&app)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn get_history_store_path(app: AppHandle) -> Result<String, String> {
+    Ok(history_store_path(&app)?.to_string_lossy().into_owned())
 }
 
 #[tauri::command]

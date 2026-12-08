@@ -61,16 +61,18 @@ import {
   settings,
 } from "../reader";
 import { langFlagCode } from "../lib/langFlags";
-import AppCustomSelect, {
+import AppButton from "./AppButton.vue";
+import AppSelect, {
   type AppSelectOption,
   type AppSelectToggleOption,
-} from "./AppCustomSelect.vue";
+} from "./AppSelect.vue";
+import AppInput from "./AppInput.vue";
 import AppPullFlashButton, { type AppPullFlashDone } from "./AppPullFlashButton.vue";
 import HexColorField from "./HexColorField.vue";
-import Icon from "./Icon.vue";
+import PasswordInput from "./PasswordInput.vue";
 import RadioGroup from "./RadioGroup.vue";
 import RuntimeSettingsBlock from "./RuntimeSettingsBlock.vue";
-import SuggestInput, { type SuggestInputItem } from "./SuggestInput.vue";
+import AppSuggestInput, { type AppSuggestInputItem } from "./AppSuggestInput.vue";
 import SwitchToggle from "./SwitchToggle.vue";
 const { t, locale } = useI18n();
 
@@ -82,7 +84,7 @@ const volcRegionItems = computed(() =>
 );
 
 const TRANSLATION_TEST_DEFAULT = "Hello";
-const translationTestSuggestions: readonly SuggestInputItem[] = [
+const translationTestSuggestions: readonly AppSuggestInputItem[] = [
   { id: "Hello" },
   { id: "你好" },
 ];
@@ -90,7 +92,6 @@ const translationTestText = ref(TRANSLATION_TEST_DEFAULT);
 const translationTestLoading = ref(false);
 
 const installedAssetIds = ref<string[]>([]);
-const showSecret = ref<Record<string, boolean>>({});
 const secretStorageHint = ref(t("secretStorageHintOs"));
 const aiProviderExplicitId = ref("");
 const aiModelOptions = ref<string[]>([]);
@@ -483,9 +484,6 @@ function onAiApiKeyChange() {
   triggerAiModelPull();
 }
 
-function toggleSecret(id: string) {
-  showSecret.value = { ...showSecret.value, [id]: !showSecret.value[id] };
-}
 
 async function runTranslationTest(opts?: { pullDone?: AppPullFlashDone }) {
   const pullDone = opts?.pullDone;
@@ -559,7 +557,7 @@ function onProvider(id: string) {
       <div class="form-row form-row-label-wide">
         <span>{{ t("textDetector") }}</span>
         <div class="settings-controls-row">
-          <AppCustomSelect
+          <AppSelect
             :model-value="currentTextDetector"
             :options="textDetectorOptions"
             :toggle-options="textDetectorToggleOptions"
@@ -569,16 +567,16 @@ function onProvider(id: string) {
             @update:model-value="onTextDetector"
             @toggle="onTextDetectorToggle"
           />
-          <button type="button" @click="detectorAssetsOpen = true">
+          <AppButton @click="detectorAssetsOpen = true">
             {{ t("textDetectorManage") }}
-          </button>
+          </AppButton>
         </div>
       </div>
       <p class="settings-hint">{{ textDetectorHint }}</p>
       <div class="form-row form-row-label-wide">
         <span>{{ t("ocrEngine") }}</span>
         <div class="settings-controls-row">
-          <AppCustomSelect
+          <AppSelect
             :model-value="settings.translation.ocrEngine"
             :options="ocrEngineOptions"
             :ariaLabel="t('ocrEngine')"
@@ -586,15 +584,15 @@ function onProvider(id: string) {
             :panel-min-width="360"
             @update:model-value="onOcrEngine"
           />
-          <button type="button" @click="ocrAssetsOpen = true">
+          <AppButton @click="ocrAssetsOpen = true">
             {{ t("ocrEngineManage") }}
-          </button>
+          </AppButton>
         </div>
       </div>
       <p class="settings-hint">{{ ocrHint }}</p>
       <div class="form-row form-row-label-wide">
         <span>{{ t("ocrSourceLang") }}</span>
-        <AppCustomSelect
+        <AppSelect
           :model-value="settings.translation.sourceLang"
           :options="sourceLangOptions"
           :ariaLabel="t('ocrSourceLang')"
@@ -608,7 +606,7 @@ function onProvider(id: string) {
       <h3 class="settings-section-title">{{ t("settingsTabTranslate") }}</h3>
       <div class="form-row form-row-label-wide">
         <span>{{ t("translationTargetLang") }}</span>
-        <AppCustomSelect
+        <AppSelect
           :model-value="settings.translation.targetLang"
           :options="targetLangOptions"
           :ariaLabel="t('translationTargetLang')"
@@ -618,7 +616,7 @@ function onProvider(id: string) {
       </div>
       <div class="form-row form-row-label-wide">
         <span>{{ t("translationProvider") }}</span>
-        <AppCustomSelect
+        <AppSelect
           :model-value="settings.translation.provider"
           :options="providerOptions"
           :ariaLabel="t('translationProvider')"
@@ -630,28 +628,14 @@ function onProvider(id: string) {
       <template v-if="settings.translation.provider === 'deepl'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("deeplApiKey") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.deeplApiKey"
-              :type="showSecret.deepl ? 'text' : 'password'"
-              autocomplete="off"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.deepl ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('deepl')"
-            >
-              <Icon :name="showSecret.deepl ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput v-model="settings.translation.deeplApiKey" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
       <template v-else-if="settings.translation.provider === 'ai'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiVendor") }}</span>
-          <AppCustomSelect
+          <AppSelect
             :model-value="aiVendorId"
             :options="aiVendorOptions"
             :ariaLabel="t('aiVendor')"
@@ -662,32 +646,20 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiBaseUrl") }}</span>
-          <input v-model="settings.translation.aiBaseUrl" type="text" autocomplete="off" />
+          <AppInput v-model="settings.translation.aiBaseUrl" type="text" autocomplete="off" />
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiApiKey") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.aiApiKey"
-              :type="showSecret.ai ? 'text' : 'password'"
-              autocomplete="off"
-              @change="onAiApiKeyChange"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.ai ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('ai')"
-            >
-              <Icon :name="showSecret.ai ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput
+            v-model="settings.translation.aiApiKey"
+            @change="onAiApiKeyChange"
+          />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiModel") }}</span>
           <div class="settings-controls-row">
-            <SuggestInput
+            <AppSuggestInput
               :model-value="settings.translation.aiModel"
               :items="aiModelOptions.map((id) => ({ id }))"
               :placeholder="t('aiModel')"
@@ -709,101 +681,45 @@ function onProvider(id: string) {
       <template v-else-if="settings.translation.provider === 'caiyun'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("caiyunToken") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.caiyunToken"
-              :type="showSecret.caiyun ? 'text' : 'password'"
-              autocomplete="off"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.caiyun ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('caiyun')"
-            >
-              <Icon :name="showSecret.caiyun ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput v-model="settings.translation.caiyunToken" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
       <template v-else-if="settings.translation.provider === 'baidu'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("baiduAppId") }}</span>
-          <input v-model="settings.translation.baiduAppId" type="text" autocomplete="off" />
+          <AppInput v-model="settings.translation.baiduAppId" type="text" autocomplete="off" />
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("baiduSecret") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.baiduSecret"
-              :type="showSecret.baidu ? 'text' : 'password'"
-              autocomplete="off"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.baidu ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('baidu')"
-            >
-              <Icon :name="showSecret.baidu ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput v-model="settings.translation.baiduSecret" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
       <template v-else-if="settings.translation.provider === 'youdao'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("youdaoAppKey") }}</span>
-          <input v-model="settings.translation.youdaoAppKey" type="text" autocomplete="off" />
+          <AppInput v-model="settings.translation.youdaoAppKey" type="text" autocomplete="off" />
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("youdaoAppSecret") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.youdaoAppSecret"
-              :type="showSecret.youdao ? 'text' : 'password'"
-              autocomplete="off"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.youdao ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('youdao')"
-            >
-              <Icon :name="showSecret.youdao ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput v-model="settings.translation.youdaoAppSecret" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
       <template v-else-if="settings.translation.provider === 'tencent'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("tencentSecretId") }}</span>
-          <input v-model="settings.translation.tencentSecretId" type="text" autocomplete="off" />
+          <AppInput v-model="settings.translation.tencentSecretId" type="text" autocomplete="off" />
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("tencentSecretKey") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.tencentSecretKey"
-              :type="showSecret.tencent ? 'text' : 'password'"
-              autocomplete="off"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.tencent ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('tencent')"
-            >
-              <Icon :name="showSecret.tencent ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput v-model="settings.translation.tencentSecretKey" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
         <div class="form-row form-row-label-wide">
           <span>{{ t("tencentRegion") }}</span>
-          <SuggestInput
+          <AppSuggestInput
             :model-value="settings.translation.tencentRegion"
             :items="tencentRegionItems"
             :placeholder="t('tencentRegion')"
@@ -816,31 +732,19 @@ function onProvider(id: string) {
       <template v-else-if="settings.translation.provider === 'volcengine'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("volcAccessKeyId") }}</span>
-          <input v-model="settings.translation.volcAccessKeyId" type="text" autocomplete="off" />
+          <AppInput v-model="settings.translation.volcAccessKeyId" type="text" autocomplete="off" />
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("volcSecretKey") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.volcSecretKey"
-              :type="showSecret.volc ? 'text' : 'password'"
-              autocomplete="new-password"
-              spellcheck="false"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.volc ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('volc')"
-            >
-              <Icon :name="showSecret.volc ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput
+            v-model="settings.translation.volcSecretKey"
+            autocomplete="new-password"
+          />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
         <div class="form-row form-row-label-wide">
           <span>{{ t("volcRegion") }}</span>
-          <SuggestInput
+          <AppSuggestInput
             :model-value="settings.translation.volcRegion"
             :items="volcRegionItems"
             :placeholder="t('volcRegion')"
@@ -853,7 +757,7 @@ function onProvider(id: string) {
       <template v-else-if="settings.translation.provider === 'aliyun'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("aliyunAccessKeyId") }}</span>
-          <input
+          <AppInput
             v-model="settings.translation.aliyunAccessKeyId"
             type="text"
             autocomplete="off"
@@ -861,28 +765,14 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aliyunAccessKeySecret") }}</span>
-          <div class="input-button-group">
-            <input
-              v-model="settings.translation.aliyunAccessKeySecret"
-              :type="showSecret.aliyun ? 'text' : 'password'"
-              autocomplete="off"
-            />
-            <button
-              type="button"
-              class="input-group-btn"
-              :title="showSecret.aliyun ? t('hidePassword') : t('showPassword')"
-              @click="toggleSecret('aliyun')"
-            >
-              <Icon :name="showSecret.aliyun ? 'eyeOpen' : 'eyeClose'" />
-            </button>
-          </div>
+          <PasswordInput v-model="settings.translation.aliyunAccessKeySecret" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
       <div class="form-row form-row-label-wide">
         <span>{{ t("translationTest") }}</span>
         <div class="settings-controls-row">
-          <SuggestInput
+          <AppSuggestInput
             v-model="translationTestText"
             :items="translationTestSuggestions"
             :placeholder="TRANSLATION_TEST_DEFAULT"
@@ -902,7 +792,7 @@ function onProvider(id: string) {
       <h3 class="settings-section-title">{{ t("textSettingsSection") }}</h3>
       <div class="form-row form-row-label-wide">
         <span>{{ t("textFontFamily") }}</span>
-        <AppCustomSelect
+        <AppSelect
           :model-value="settings.translation.textFontFamily"
           :options="fontOptions"
           :ariaLabel="t('textFontFamily')"
@@ -918,7 +808,7 @@ function onProvider(id: string) {
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textFontSize") }}</span>
           <div class="text-style-controls">
-            <input
+            <AppInput
               v-if="!settings.translation.textAutoFontSize"
               v-model.number="settings.translation.textFontSize"
               type="number"
@@ -955,7 +845,7 @@ function onProvider(id: string) {
       <div class="settings-row">
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textLineSpacing") }}</span>
-          <input
+          <AppInput
             v-model.number="settings.translation.textLineSpacing"
             type="number"
             min="0.1"
@@ -988,7 +878,7 @@ function onProvider(id: string) {
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textStrokeWidth") }}</span>
           <div class="text-style-controls">
-            <input
+            <AppInput
               v-if="!settings.translation.textStrokeAutoScale"
               v-model.number="settings.translation.textStrokeWidth"
               type="number"
@@ -1028,7 +918,8 @@ function onProvider(id: string) {
   min-width: 0;
 }
 
-.text-style-controls > input[type="number"] {
+.text-style-controls > input[type="number"],
+.text-style-controls > :deep(.app-input[type="number"]) {
   width: 80px;
 }
 

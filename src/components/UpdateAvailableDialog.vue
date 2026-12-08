@@ -9,6 +9,7 @@ import {
 } from "../lib/updateCheck";
 import AppModal from "./AppModal.vue";
 import LoadingDotsBounce from "./LoadingDotsBounce.vue";
+import AppButton from "./AppButton.vue";
 
 const { t } = useI18n();
 
@@ -72,8 +73,8 @@ async function goDownload() {
     </p>
     <template #footer>
       <div class="app-modal-actions end">
-        <button type="button" class="ghost" @click="dismissUpdateUi">{{ t("later") }}</button>
-        <button type="button" class="primary" @click="goDownload">{{ t("goToDownload") }}</button>
+        <AppButton plain @click="dismissUpdateUi">{{ t("later") }}</AppButton>
+        <AppButton type="primary" @click="goDownload">{{ t("goToDownload") }}</AppButton>
       </div>
     </template>
   </AppModal>
@@ -93,7 +94,7 @@ async function goDownload() {
     </details>
     <template #footer>
       <div class="app-modal-actions end">
-        <button type="button" class="primary" @click="dismissUpdateUi">{{ t("ok") }}</button>
+        <AppButton type="primary" @click="dismissUpdateUi">{{ t("ok") }}</AppButton>
       </div>
     </template>
   </AppModal>
@@ -147,19 +148,3 @@ async function goDownload() {
 }
 </style>
 
-<!-- Unscoped: panel-class lives on Teleported AppModal, outside this SFC. -->
-<style>
-.app-modal-panel.update-available-dialog button.primary:not(:disabled),
-.app-modal-panel.update-info-dialog button.primary:not(:disabled) {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-
-.app-modal-panel.update-available-dialog button.primary:hover:not(:disabled),
-.app-modal-panel.update-info-dialog button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: #fff;
-  border-color: var(--accent-hover);
-}
-</style>

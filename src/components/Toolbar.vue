@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import Icon from "./Icon.vue";
+import AppButton from "./AppButton.vue";
+import AppIcon from "./AppIcon.vue";
 import BarMenu from "./BarMenu.vue";
 import RangeSlider from "./RangeSlider.vue";
 import SwitchToggle from "./SwitchToggle.vue";
@@ -60,6 +61,8 @@ import {
   neuralSeekGradientUi,
   extractSeekGradient,
   showExtractBar,
+  isolateCover,
+  setIsolateCover,
 } from "../reader";
 import { maskModalOpen } from "../lib/maskModal";
 import { isNeuralProfile } from "../lib/render/profile";
@@ -97,6 +100,7 @@ const fitIcon = {
 } as const;
 type PopupName = "mode" | "fit" | "direction";
 const openPopup = ref<PopupName | null>(null);
+const doubleSubOpen = ref(false);
 
 const currentSpin = computed(() => getPageSpin(pageIndex.value));
 const chromeSliding = ref(false);
@@ -346,6 +350,7 @@ function closePopups() {
   for (const timer of hideTimers.values()) window.clearTimeout(timer);
   hideTimers.clear();
   openPopup.value = null;
+  doubleSubOpen.value = false;
 }
 
 function onPointerDownOutside(event: PointerEvent) {
@@ -358,6 +363,16 @@ function onPointerDownOutside(event: PointerEvent) {
 function chooseMode(mode: (typeof modes)[number]) {
   settings.readingMode = mode;
 }
+
+function toggleIsolateCover() {
+  const next = !isolateCover.value;
+  setIsolateCover(next);
+  if (next) settings.readingMode = "double";
+}
+
+watch(openPopup, (name) => {
+  if (name !== "mode") doubleSubOpen.value = false;
+});
 
 function setRotateGuide(on: boolean) {
   rotateGuide.value = on;
@@ -437,7 +452,7 @@ function onToolbarTip(event: PointerEvent) {
   const target = event.target;
   if (!(target instanceof Element)) return;
   if (target.closest(".thumbs-size")) return;
-  const button = target.closest("button.icon[data-tip]");
+  const button = target.closest("button.app-button--icon[data-tip]");
   if (!(button instanceof HTMLElement)) {
     if (!scrubbing.value) hideAppTip();
     return;
@@ -447,7 +462,7 @@ function onToolbarTip(event: PointerEvent) {
 }
 
 function clampHoveredTip() {
-  const button = document.querySelector("button.icon[data-tip]:hover");
+  const button = document.querySelector("button.app-button--icon[data-tip]:hover");
   if (button instanceof HTMLElement) showIconTip(button);
 }
 
@@ -579,15 +594,13 @@ const showSeek = computed(() => {
       <div class="toolbar" @pointerenter="hideTip" @pointerover="onToolbarTip" @pointerleave="hideAppTip">
     <div class="toolbar-bar" :class="{ 'thumbs-bar': thumbnailsOpen }">
       <div class="toolbar-side" :class="{ 'thumbs-toggles': thumbnailsOpen }">
-        <button
-          type="button"
-          class="icon"
+        <AppButton
           :disabled="chromeOverlay || !comic"
           :data-tip="chromeOverlay ? t('panel') : tipWithShortcut(t('panel'), 'panel')"
           :aria-label="chromeOverlay ? t('panel') : tipWithShortcut(t('panel'), 'panel')"
           :class="{ on: !!comic && !chromeOverlay && sideOpen }"
           @click="toggleSide(sideTab)"
-        ><Icon name="panelOn" /></button>
+         icon="panelOn" />
         <template v-if="thumbnailsOpen">
           <span class="thumb-toggle">
             <span>{{ t("thumbIndex") }}</span>
@@ -600,49 +613,89 @@ const showSeek = computed(() => {
         </template>
         <template v-else>
         <div class="menu-wrap" @mouseenter="showPopup('mode')" @mouseleave="scheduleHidePopup('mode')">
-          <button type="button" class="icon" aria-haspopup="listbox" :aria-expanded="openPopup === 'mode'"><Icon :name="modeIcon[settings.readingMode]" /></button>
+          <AppButton aria-haspopup="listbox" :aria-expanded="openPopup === 'mode'" :icon="modeIcon[settings.readingMode]" />
           <BarMenu v-show="openPopup === 'mode'" placement="up" role="listbox" @mouseenter="showPopup('mode')" @mouseleave="scheduleHidePopup('mode')">
             <button
-              v-for="mode in modes"
-              :key="mode"
               type="button"
               class="with-icon"
               role="option"
-              :class="{ on: settings.readingMode === mode }"
-              :aria-selected="settings.readingMode === mode"
-              @click="chooseMode(mode)"
-            ><Icon :name="modeIcon[mode]" /><span>{{ t(mode) }}</span></button>
+              :class="{ on: settings.readingMode === 'single' }"
+              :aria-selected="settings.readingMode === 'single'"
+              @click="chooseMode('single')"
+            ><AppIcon :name="modeIcon.single" /><span>{{ t('single') }}</span></button>
+            <div
+              class="has-sub"
+              @mouseenter="doubleSubOpen = true"
+              @mouseleave="doubleSubOpen = false"
+            >
+              <button
+                type="button"
+                class="with-icon"
+                role="option"
+                :class="{ on: settings.readingMode === 'double' }"
+                :aria-selected="settings.readingMode === 'double'"
+                aria-haspopup="menu"
+                :aria-expanded="doubleSubOpen"
+                @click="chooseMode('double')"
+              >
+                <AppIcon :name="modeIcon.double" />
+                <span class="label">{{ t('double') }}</span>
+                <span class="key"><AppIcon name="expand" /></span>
+              </button>
+              <BarMenu v-show="doubleSubOpen" sub role="menu">
+                <button
+                  type="button"
+                  class="with-icon"
+                  role="menuitemcheckbox"
+                  :class="{ on: isolateCover }"
+                  :aria-checked="isolateCover"
+                  :disabled="!comic"
+                  @click="toggleIsolateCover"
+                >
+                  <span class="mark"><AppIcon v-if="isolateCover" name="checked" /></span>
+                  <span class="label">{{ t('isolateCover') }}</span>
+                </button>
+              </BarMenu>
+            </div>
+            <button
+              type="button"
+              class="with-icon"
+              role="option"
+              :class="{ on: settings.readingMode === 'scroll' }"
+              :aria-selected="settings.readingMode === 'scroll'"
+              @click="chooseMode('scroll')"
+            ><AppIcon :name="modeIcon.scroll" /><span>{{ t('scroll') }}</span></button>
           </BarMenu>
         </div>
         <div class="cluster">
           <div class="menu-wrap" @mouseenter="showPopup('direction')" @mouseleave="scheduleHidePopup('direction')">
-            <button type="button" class="icon" aria-haspopup="listbox" :aria-expanded="openPopup === 'direction'"><Icon :name="directionIcon[fit.direction]" /></button>
+            <AppButton aria-haspopup="listbox" :aria-expanded="openPopup === 'direction'" :icon="directionIcon[fit.direction]" />
             <BarMenu v-show="openPopup === 'direction'" placement="up" role="listbox" @mouseenter="showPopup('direction')" @mouseleave="scheduleHidePopup('direction')">
               <button
                 v-for="direction in directions"
                 :key="direction"
-                type="button"
+
                 class="with-icon"
                 role="option"
                 :class="{ on: fit.direction === direction }"
                 :aria-selected="fit.direction === direction"
                 @click="modeFit().direction = direction"
-              ><Icon :name="directionIcon[direction]" /><span>{{ t(direction) }}</span></button>
+              ><AppIcon :name="directionIcon[direction]" /><span>{{ t(direction) }}</span></button>
             </BarMenu>
           </div>
           <div class="menu-wrap" @mouseenter="showPopup('fit')" @mouseleave="scheduleHidePopup('fit')">
-            <button type="button" class="icon" aria-haspopup="listbox" :aria-expanded="openPopup === 'fit'"><Icon :name="fitIcon[activeFit]" /></button>
+            <AppButton aria-haspopup="listbox" :aria-expanded="openPopup === 'fit'" :icon="fitIcon[activeFit]" />
             <BarMenu v-show="openPopup === 'fit'" placement="up" role="listbox" @mouseenter="showPopup('fit')" @mouseleave="scheduleHidePopup('fit')">
               <button
                 v-for="fit in fits"
                 :key="fit"
-                type="button"
+
                 class="with-icon"
                 role="option"
                 :class="{ on: activeFit === fit }"
                 :aria-selected="activeFit === fit"
                 @click="chooseFit(fit)"
-              ><Icon :name="fitIcon[fit]" /><span>{{ labelForFit(fit) }}</span></button>
+              ><AppIcon :name="fitIcon[fit]" /><span>{{ labelForFit(fit) }}</span></button>
             </BarMenu>
           </div>
           <button
@@ -691,20 +744,18 @@ const showSeek = computed(() => {
       </div>
       <div v-else class="toolbar-center">
         <div class="cluster toolbar-group toolbar-group-lead">
-          <button
-            type="button"
-            class="icon"
+          <AppButton
             :data-tip="tipWithShortcut(t('openArchive'), 'openArchive')"
             :aria-label="tipWithShortcut(t('openArchive'), 'openArchive')"
             @click="openArchiveDialog"
-          ><Icon name="open" /></button>
+           icon="open" />
         </div>
         <div class="cluster toolbar-group toolbar-nav">
-          <button type="button" class="icon" :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('first'), 'first')" :aria-label="tipWithShortcut(t('first'), 'first')" @click="setIndex(0, settings.readingMode === 'scroll')"><Icon name="first" /></button>
-          <button type="button" class="icon" :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('prev'), 'prev')" :aria-label="tipWithShortcut(t('prev'), 'prev')" @click="turn(false)"><Icon name="prev" /></button>
+          <AppButton :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('first'), 'first')" :aria-label="tipWithShortcut(t('first'), 'first')" @click="setIndex(0, settings.readingMode === 'scroll')" icon="first" />
+          <AppButton :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('prev'), 'prev')" :aria-label="tipWithShortcut(t('prev'), 'prev')" @click="turn(false)" icon="prev" />
           <button
             v-if="!editingPage"
-            type="button"
+
             class="page-pager"
             :disabled="pageCount <= 0"
             :style="{ '--digits': pageDigits }"
@@ -732,22 +783,19 @@ const showSeek = computed(() => {
             />
             <span class="page-total">/ {{ pageCount }}</span>
           </div>
-          <button type="button" class="icon" :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('next'), 'next')" :aria-label="tipWithShortcut(t('next'), 'next')" @click="turn(true)"><Icon name="next" /></button>
-          <button type="button" class="icon" :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('last'), 'last')" :aria-label="tipWithShortcut(t('last'), 'last')" @click="setIndex(pageCount - 1, settings.readingMode === 'scroll')"><Icon name="last" /></button>
+          <AppButton :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('next'), 'next')" :aria-label="tipWithShortcut(t('next'), 'next')" @click="turn(true)" icon="next" />
+          <AppButton :disabled="pageCount <= 0" :data-tip="tipWithShortcut(t('last'), 'last')" :aria-label="tipWithShortcut(t('last'), 'last')" @click="setIndex(pageCount - 1, settings.readingMode === 'scroll')" icon="last" />
         </div>
         <div class="cluster toolbar-group toolbar-group-trail">
-          <button
-            type="button"
-            class="icon"
+          <AppButton
             :class="{ on: playing }"
             :disabled="pageCount <= 0"
             :data-tip="tipWithShortcut(playing ? t('stop') : t('play'), 'play')"
             :aria-label="tipWithShortcut(playing ? t('stop') : t('play'), 'play')"
             @click="togglePlay"
-          ><Icon :name="playing ? 'pause' : 'play'" /></button>
-          <button
-            type="button"
-            class="icon rotate-ccw"
+           :icon="playing ? 'pause' : 'play'" />
+          <AppButton
+            class="rotate-ccw"
             :class="{ on: currentSpin < 0 }"
             :disabled="pageCount <= 0"
             :data-tip="tipWithShortcut(t('rotateCcw'), 'rotateCcw')"
@@ -755,10 +803,9 @@ const showSeek = computed(() => {
             @pointerenter="setRotateGuide(true)"
             @pointerleave="setRotateGuide(false)"
             @click="rotatePageCounterClockwise()"
-          ><Icon name="rotate" /></button>
-          <button
-            type="button"
-            class="icon"
+           icon="rotate" />
+          <AppButton
+           
             :class="{ on: currentSpin > 0 }"
             :disabled="pageCount <= 0"
             :data-tip="tipWithShortcut(t('rotateCw'), 'rotate')"
@@ -766,13 +813,11 @@ const showSeek = computed(() => {
             @pointerenter="setRotateGuide(true)"
             @pointerleave="setRotateGuide(false)"
             @click="rotatePageClockwise()"
-          ><Icon name="rotate" /></button>
+           icon="rotate" />
         </div>
       </div>
       <div class="cluster toolbar-side toolbar-side-end">
-        <button
-          type="button"
-          class="icon"
+        <AppButton
           :class="{ on: pageBookmarked }"
           :disabled="pageCount <= 0"
           :data-tip="tipWithShortcut(pageBookmarked ? t('removeBookmark') : t('addBookmark'), 'bookmark')"
@@ -780,37 +825,27 @@ const showSeek = computed(() => {
           @pointerenter="setRotateGuide(true)"
           @pointerleave="setRotateGuide(false)"
           @click="togglePageBookmark"
-        ><Icon :name="pageBookmarked ? 'bookmarkOn' : 'bookmark'" /></button>
-        <button
-          type="button"
-          class="icon"
+         :icon="pageBookmarked ? 'bookmarkOn' : 'bookmark'" />
+        <AppButton
           :class="{ on: thumbnailsOpen }"
           :disabled="pageCount <= 0"
           :data-tip="tipWithShortcut(thumbnailsOpen ? t('hideThumbnails') : t('showThumbnails'), 'thumbnails')"
           :aria-label="tipWithShortcut(thumbnailsOpen ? t('hideThumbnails') : t('showThumbnails'), 'thumbnails')"
           @click="toggleThumbnails"
-        ><Icon name="thumb" /></button>
-        <button
-          type="button"
-          class="icon"
+         icon="thumb" />
+        <AppButton
           :class="{ on: settings.minimalist }"
           :disabled="fullscreen"
           :data-tip="tipWithShortcut(settings.minimalist ? t('leaveMinimalist') : t('minimalist'), 'minimalist')"
           :aria-label="tipWithShortcut(settings.minimalist ? t('leaveMinimalist') : t('minimalist'), 'minimalist')"
           @click="toggleMinimalist"
-        >
-          <Icon :name="settings.minimalist ? 'minimalistExit' : 'minimalist'" />
-        </button>
-        <button
-          type="button"
-          class="icon"
+         :icon="settings.minimalist ? 'minimalistExit' : 'minimalist'" />
+        <AppButton
           :class="{ on: fullscreen }"
           :data-tip="tipWithShortcut(fullscreen ? t('leaveFullscreen') : t('fullscreen'), 'fullscreen')"
           :aria-label="tipWithShortcut(fullscreen ? t('leaveFullscreen') : t('fullscreen'), 'fullscreen')"
           @click="toggleFullscreen"
-        >
-          <Icon :name="fullscreen ? 'exit' : 'full'" />
-        </button>
+         :icon="fullscreen ? 'exit' : 'full'" />
       </div>
     </div>
     </div>
@@ -818,7 +853,7 @@ const showSeek = computed(() => {
   </footer>
 </template>
 
-<style>
+<style scoped>
 .dock {
   position: relative;
   z-index: var(--z-dock);
@@ -1049,7 +1084,7 @@ const showSeek = computed(() => {
   justify-self: start;
 }
 
-.toolbar button.icon.rotate-ccw .asset-icon {
+.toolbar button.app-button--icon.rotate-ccw :deep(.app-icon) {
   transform: scaleX(-1);
 }
 
@@ -1088,7 +1123,7 @@ const showSeek = computed(() => {
   gap: 6px;
 }
 
-.toolbar .asset-icon {
+.toolbar :deep(.app-icon) {
   flex: 0 0 auto;
 }
 
@@ -1148,10 +1183,23 @@ const showSeek = computed(() => {
   color: var(--accent);
 }
 
-.toolbar button.icon {
+.toolbar button.app-button--icon {
   position: relative;
   width: 28px;
+  height: 28px;
   padding: 0;
+  color: var(--chrome-ink);
+}
+
+.toolbar button.app-button--icon:hover:not(:disabled) {
+  color: var(--chrome-active);
+  border: none;
+  background: transparent;
+}
+
+.toolbar button.app-button--icon.on:not(:disabled),
+.toolbar button.app-button--icon.on:hover:not(:disabled) {
+  color: var(--accent);
 }
 
 .toolbar .text {

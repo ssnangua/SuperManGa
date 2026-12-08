@@ -44,7 +44,7 @@ function select(id: string) {
   </div>
 </template>
 
-<style>
+<style scoped>
 .radio-group {
   display: inline-flex;
   flex-shrink: 0;

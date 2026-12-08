@@ -19,7 +19,7 @@ import {
   sideTab,
   bookmarks,
 } from "../reader";
-import Icon from "./Icon.vue";
+import AppButton from "./AppButton.vue";
 import VirtualList from "./VirtualList.vue";
 const { t } = useI18n();
 
@@ -197,26 +197,20 @@ watch(sideOpen, (open) => {
                 <span class="side-item-text" :title="remarkOf(index) || undefined">{{ remarkOf(index) }}</span>
               </button>
               <div class="side-item-actions">
-                <button
-                  type="button"
-                  class="icon-btn side-item-action side-item-action--edit"
+                <AppButton
+                  class="side-item-action side-item-action--edit"
                   :aria-label="t('edit')"
                   @pointerenter="showTip($event, t('edit'))"
                   @pointerleave="hideAppTip"
                   @click.stop="openEditBookmark(index)"
-                >
-                  <Icon name="edit" />
-                </button>
-                <button
-                  type="button"
-                  class="icon-btn side-item-action side-item-action--remove"
+                 icon="edit" />
+                <AppButton type="danger"
+                  class="side-item-action side-item-action--remove"
                   :aria-label="t('remove')"
                   @pointerenter="showTip($event, t('remove'))"
                   @pointerleave="hideAppTip"
                   @click.stop="deleteBookmark(index)"
-                >
-                  <Icon name="remove" />
-                </button>
+                 icon="remove" />
               </div>
             </div>
           </template>
@@ -228,27 +222,21 @@ watch(sideOpen, (open) => {
         </span>
         <span v-else class="side-count-spacer" />
         <div class="side-actions-end">
-          <button
-            type="button"
-            class="icon-btn side-action"
+          <AppButton
+            class="side-action"
             :aria-label="t('add')"
             @pointerenter="showTip($event, t('add'))"
             @pointerleave="hideAppTip"
             @click="openAddBookmark"
-          >
-            <Icon name="add" />
-          </button>
-          <button
-            type="button"
-            class="icon-btn side-action hover-warning"
+           icon="add" />
+          <AppButton type="danger"
+            class="side-action side-action--danger"
             :aria-label="t('clear')"
             :disabled="bookmarks.length === 0"
             @pointerenter="showTip($event, t('clear'))"
             @pointerleave="hideAppTip"
             @click="hideAppTip(); confirmClearBookmarks()"
-          >
-            <Icon name="clear" />
-          </button>
+           icon="clear" />
         </div>
       </div>
     </div>
@@ -269,7 +257,7 @@ watch(sideOpen, (open) => {
         >
           <template #default="{ index }">
             <button
-              type="button"
+
               class="side-item side-item--chapter"
               :class="{ on: index === activeChapterIndex }"
               @click="jump(chapters.chapters[index]!.page)"
@@ -290,23 +278,20 @@ watch(sideOpen, (open) => {
         </span>
         <span v-else class="side-count-spacer" />
         <div class="side-actions-end">
-          <button
-            type="button"
-            class="icon-btn side-action"
+          <AppButton
+            class="side-action"
             :aria-label="t('chapterRule')"
             @pointerenter="showTip($event, t('chapterRule'))"
             @pointerleave="hideAppTip"
             @click="hideAppTip(); openChapterRules()"
-          >
-            <Icon name="regexp" />
-          </button>
+           icon="regexp" />
         </div>
       </div>
     </div>
   </aside>
 </template>
 
-<style>
+<style scoped>
 .side {
   width: 100%;
   height: 100%;
@@ -360,7 +345,7 @@ watch(sideOpen, (open) => {
 .side-virtual {
   flex: 1 1 auto;
   min-height: 0;
-  /* Match AppCustomSelect panel padding (4px all sides). */
+  /* Match AppSelect panel padding (4px all sides). */
   padding: 4px;
   box-sizing: border-box;
 }
@@ -534,7 +519,7 @@ watch(sideOpen, (open) => {
   display: flex;
 }
 
-.side-item-actions .side-item-action {
+.side-item-actions .side-item-action.app-button--icon {
   width: 28px;
   height: 28px;
   border: none;
@@ -543,8 +528,8 @@ watch(sideOpen, (open) => {
   color: var(--chrome-ink);
 }
 
-.side-item-actions .side-item-action .asset-icon,
-.side-item-actions .side-item-action .asset-icon svg {
+.side-item-actions .side-item-action :deep(.app-icon),
+.side-item-actions .side-item-action :deep(.app-icon svg) {
   width: var(--icon-size);
   height: var(--icon-size);
 }
@@ -590,24 +575,25 @@ watch(sideOpen, (open) => {
   margin-left: auto;
 }
 
-.side-actions-end .icon-btn.side-action {
+.side-actions-end .side-action.app-button--icon {
   width: 28px;
   height: 28px;
   color: var(--chrome-ink);
 }
 
-.side-actions-end .icon-btn.side-action .asset-icon,
-.side-actions-end .icon-btn.side-action .asset-icon svg {
+.side-actions-end .side-action :deep(.app-icon),
+.side-actions-end .side-action :deep(.app-icon svg) {
   width: var(--icon-size);
   height: var(--icon-size);
 }
 
-.side-actions-end .icon-btn.side-action:hover:not(:disabled) {
+.side-actions-end .side-action:hover:not(:disabled) {
   color: var(--chrome-active);
   background: transparent;
+  border: none;
 }
 
-.side-actions-end .icon-btn.side-action.hover-warning:hover:not(:disabled) {
+.side-actions-end .side-action--danger:hover:not(:disabled) {
   color: var(--danger);
   background: transparent;
 }

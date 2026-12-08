@@ -8,6 +8,8 @@ import {
 } from "../lib/chapterRules";
 import AppModal from "./AppModal.vue";
 import ChapterRuleExampleTag from "./ChapterRuleExampleTag.vue";
+import AppButton from "./AppButton.vue";
+import AppTextarea from "./AppTextarea.vue";
 
 const { t } = useI18n();
 export type ChapterRuleEditPayload = {
@@ -129,21 +131,21 @@ function onResetBuiltinDefault() {
       <label class="field-label field-label-row-text" for="chapterRulePattern">
         <b>{{ t("chapterRulePattern") }}</b>{{ t("chapterRulePatternSuffix") }}
       </label>
-      <button
-        class="text-link"
-        type="button"
+      <AppButton
+        link
         @click="patternInput = patternTemplate"
       >
         {{ t("chapterRuleFillTemplate") }}
-      </button>
+      </AppButton>
     </div>
-    <textarea
+    <AppTextarea
       id="chapterRulePattern"
       v-model="patternInput"
       class="pattern-input"
-      rows="3"
+      mono
+      :rows="3"
       wrap="soft"
-      spellcheck="false"
+      :spellcheck="false"
       @keydown="onPatternKeydown"
       @paste="onPatternPaste"
     />
@@ -172,27 +174,27 @@ function onResetBuiltinDefault() {
     <label class="field-label" for="chapterRuleExamples">
       <b>{{ t("chapterRuleExamples") }}</b>{{ t("chapterRuleExamplesSuffix") }}
     </label>
-    <textarea
+    <AppTextarea
       id="chapterRuleExamples"
       v-model="examplesInput"
       class="pattern-input"
-      rows="3"
-      spellcheck="false"
+      mono
+      :rows="3"
+      :spellcheck="false"
     />
 
     <template #footer>
       <div class="app-modal-actions">
-        <button
+        <AppButton
           v-if="builtinRuleId"
-          class="ghost"
-          type="button"
+          plain
           @click="onResetBuiltinDefault"
         >
           {{ t("chapterRuleResetDefault") }}
-        </button>
+        </AppButton>
         <div class="app-modal-actions-end">
-          <button class="ghost" type="button" @click="close">{{ t("cancel") }}</button>
-          <button class="primary" type="button" @click="onSave">{{ t("ok") }}</button>
+          <AppButton plain @click="close">{{ t("cancel") }}</AppButton>
+          <AppButton type="primary" @click="onSave">{{ t("ok") }}</AppButton>
         </div>
       </div>
     </template>
@@ -214,7 +216,7 @@ function onResetBuiltinDefault() {
 .hint-code {
   display: inline-block;
   padding: 2px 6px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   border: 1px solid var(--line);
   background: var(--field);
   font-family:
@@ -247,30 +249,15 @@ function onResetBuiltinDefault() {
   min-width: 0;
 }
 
-button.text-link {
+.field-label-row :deep(.app-button--link) {
   flex: none;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
   font-size: 12px;
-  line-height: 1.2;
-  box-shadow: none;
 }
 
-button.text-link:hover:not(:disabled) {
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  text-decoration: underline;
-}
-
-.pattern-input {
+:deep(.pattern-input) {
   width: 100%;
   min-height: 64px;
   box-sizing: border-box;
-  font-family: Consolas, "Courier New", monospace;
   overflow-wrap: anywhere;
   word-break: break-word;
   line-height: 1.45;

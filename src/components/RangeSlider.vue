@@ -113,7 +113,7 @@ function onScrubEnd() {
   />
 </template>
 
-<style>
+<style scoped>
 .range-slider {
   -webkit-appearance: none;
   appearance: none;

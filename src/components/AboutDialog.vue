@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import { about, aboutOpen } from "../reader";
+import AppButton from "./AppButton.vue";
 import AppModal from "./AppModal.vue";
 const { t } = useI18n();
 
@@ -15,34 +16,28 @@ function close() {
     <p class="about-blurb">{{ t("aboutBlurb") }}</p>
     <template #footer>
       <div class="about-actions">
-        <button type="button" @click="close">{{ t("close") }}</button>
+        <AppButton plain @click="close">{{ t("close") }}</AppButton>
       </div>
     </template>
   </AppModal>
 </template>
 
-<style>
-.app-modal-panel.about-dialog .about-version {
+<style scoped>
+.about-version {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
 }
 
-.app-modal-panel.about-dialog .about-blurb {
+.about-blurb {
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
   color: var(--ink);
 }
 
-.app-modal-panel.about-dialog .about-actions {
+.about-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.app-modal-panel.about-dialog .about-actions button {
-  font-size: 14px;
-  padding: 6px 14px;
-  background: var(--field);
 }
 </style>

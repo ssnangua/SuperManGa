@@ -16,6 +16,7 @@ withDefaults(
 </template>
 
 <style>
+/* Unscoped: styles :slotted menu rows from TitleBar/Toolbar parents. */
 .bar-menu {
   position: absolute;
   top: 100%;
@@ -108,6 +109,7 @@ withDefaults(
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1;
 }
 
 .bar-menu button > .label.menu-current {
@@ -129,12 +131,9 @@ withDefaults(
 }
 
 .bar-menu .menu-lang-icon,
-.bar-menu .menu-lang-icon.asset-icon,
-.bar-menu .menu-lang-icon.asset-icon svg {
+.bar-menu .menu-lang-icon.app-icon {
   --icon-size: 14px;
   flex: none;
-  width: 14px;
-  height: 14px;
 }
 
 .bar-menu.is-clamped button {
@@ -143,29 +142,25 @@ withDefaults(
 }
 
 .bar-menu button .key {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   margin-left: auto;
   padding-left: 16px;
   color: var(--menu-key);
   font-size: 12px;
+  line-height: 1;
 }
 
-.bar-menu button .key .asset-icon,
-.bar-menu button .key .asset-icon svg,
+.bar-menu button .key .app-icon,
 .bar-menu button > .menu-ico,
 .bar-menu button > .mark,
-.bar-menu button > .asset-icon,
-.bar-menu button > .asset-icon svg,
-.bar-menu button .mark .asset-icon,
-.bar-menu button .mark .asset-icon svg {
+.bar-menu button > .app-icon,
+.bar-menu button .mark .app-icon {
+  --icon-size: 14px;
+  flex: 0 0 14px;
   width: 14px;
   height: 14px;
-}
-
-.bar-menu button > .menu-ico,
-.bar-menu button > .mark,
-.bar-menu button > .asset-icon {
-  flex: 0 0 14px;
 }
 
 .bar-menu button.choice {

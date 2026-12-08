@@ -1,4 +1,4 @@
-//! Cross-process theme/locale sync between reader instances.
+//! Cross-process UI / settings sync between reader instances.
 //!
 //! Event-driven (not polling): writer drops a JSON payload then signals each
 //! registered peer (Windows named event / Unix datagram). Idle cost is one
@@ -21,6 +21,9 @@ pub struct UiBusPayload {
     pub theme: Option<String>,
     #[serde(default)]
     pub locale: Option<String>,
+    /// When true, peers should reload shared settings (and locale) from disk.
+    #[serde(default)]
+    pub settings_changed: Option<bool>,
     #[serde(default)]
     pub origin_pid: u32,
 }
@@ -107,13 +110,18 @@ pub fn start_listener(app: AppHandle) {
         .ok();
 }
 
-/// Push theme/locale to other reader processes (best-effort).
+/// Push theme/locale/settings-changed to other reader processes (best-effort).
 #[tauri::command]
-pub fn broadcast_reader_ui_sync(theme: Option<String>, locale: Option<String>) -> Result<(), String> {
+pub fn broadcast_reader_ui_sync(
+    theme: Option<String>,
+    locale: Option<String>,
+    settings_changed: Option<bool>,
+) -> Result<(), String> {
     let origin_pid = std::process::id();
     let payload = UiBusPayload {
         theme,
         locale,
+        settings_changed,
         origin_pid,
     };
     write_payload(&payload)?;
@@ -137,7 +145,7 @@ fn apply_payload(app: &AppHandle, payload: UiBusPayload) {
     if payload.origin_pid == std::process::id() {
         return;
     }
-    if payload.theme.is_none() && payload.locale.is_none() {
+    if payload.theme.is_none() && payload.locale.is_none() && payload.settings_changed.is_none() {
         return;
     }
     let _ = app.emit(
@@ -145,6 +153,7 @@ fn apply_payload(app: &AppHandle, payload: UiBusPayload) {
         serde_json::json!({
             "theme": payload.theme,
             "locale": payload.locale,
+            "settingsChanged": payload.settings_changed,
         }),
     );
 }

@@ -16,7 +16,8 @@ import {
   runtimeRestartOpen,
 } from "../reader";
 import { notifyError, notifySuccess } from "../lib/appToast";
-import Icon from "./Icon.vue";
+import AppButton from "./AppButton.vue";
+import AppIcon from "./AppIcon.vue";
 const { t } = useI18n();
 
 const props = defineProps<{ active?: boolean }>();
@@ -129,18 +130,17 @@ onMounted(() => {
     <div class="asset-actions">
       <div class="action-with-size">
         <span class="size-hint muted">{{ runtimeSizeText }}</span>
-        <button
-          type="button"
+        <AppButton
           :disabled="runtimeBusy || (runtimeReady && !runtimeOutdated)"
           @click="initRuntime"
         >
           <span v-if="runtimeBusy" class="busy-label">
-            <Icon name="loadingDotsRotate" />
+            <AppIcon name="loadingDotsRotate" />
             <template v-if="progressPercent != null">{{ progressPercent }}%</template>
             <template v-else>{{ t("neuralRuntimeInit") }}</template>
           </span>
           <template v-else>{{ runtimeButtonLabel }}</template>
-        </button>
+        </AppButton>
       </div>
     </div>
   </div>

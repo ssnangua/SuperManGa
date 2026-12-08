@@ -11,7 +11,7 @@ import {
   type PageFileInfo,
 } from "../reader";
 import AppModal from "./AppModal.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 
 const { t } = useI18n();
 const info = ref<PageFileInfo | null>(null);
@@ -88,7 +88,7 @@ watch([imageInfoOpen, pageIndex, comic], () => {
           <td>
             <template v-if="row.value">{{ row.value }}</template>
             <span v-else-if="loading" class="info-loading" aria-busy="true">
-              <Icon name="loadingDotsRotate" />
+              <AppIcon name="loadingDotsRotate" />
             </span>
           </td>
         </tr>
@@ -98,7 +98,7 @@ watch([imageInfoOpen, pageIndex, comic], () => {
   </AppModal>
 </template>
 
-<style>
+<style scoped>
 .info-table {
   width: 100%;
   border-collapse: collapse;
@@ -135,8 +135,8 @@ watch([imageInfoOpen, pageIndex, comic], () => {
   color: var(--muted);
 }
 
-.info-loading .asset-icon,
-.info-loading .asset-icon svg {
+.info-loading :deep(.app-icon),
+.info-loading :deep(.app-icon svg) {
   display: block;
   width: 1.4em;
   height: 1.4em;

@@ -1,4 +1,4 @@
-import { computed, reactive, ref, toRef, watch } from "vue";
+import { computed, reactive, ref, toRaw, toRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -6,7 +6,16 @@ import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { APP_UI_SYNC_EVENT, type AppUiSync } from "./lib/appLog";
-import { getCacheDir, getReaderStorePath } from "./lib/cacheDir";
+import { getCacheDir, getHistoryStorePath, getReaderStorePath } from "./lib/cacheDir";
+import {
+  normalizePasswordBook,
+  prependPassword,
+} from "./lib/passwordBook";
+import {
+  STORE_KEY_HISTORY,
+  STORE_KEY_READER,
+  STORE_KEY_SETTINGS,
+} from "./lib/settingsStore";
 import {
   isTranslationPipelineReady,
   type OcrReadinessContext,
@@ -22,7 +31,12 @@ import {
   translatePriorityForIndex,
 } from "./lib/ocr/translateQueue";
 import { installedNeuralIds, neuralRuntimeStatus } from "./lib/render/assets";
-import { defaultTranslationSettings, mergeTranslationSettings } from "./lib/translation/defaults";
+import {
+  defaultTranslationSettings,
+  mergeTranslationSettings,
+  pickTranslationSessionPrefs,
+  stripTranslationSessionPrefs,
+} from "./lib/translation/defaults";
 import { formatTranslationError, isTranslationErrorCode } from "./lib/translation/errors";
 import {
   hydrateTranslationSecretsFromVault,
@@ -30,7 +44,11 @@ import {
   stripTranslationSecretsForDisk,
   syncAiApiKeyIntoVendorSlot,
 } from "./lib/translation/secrets";
-import type { TranslationSettings } from "./lib/translation/types";
+import type {
+  SharedTranslationSettings,
+  TranslationSessionPrefs,
+  TranslationSettings,
+} from "./lib/translation/types";
 import { detectSystemLocale, i18n, isLocale, type Locale } from "./i18n";
 import { buildChapters } from "./lib/chapters";
 import {
@@ -145,7 +163,53 @@ export const ASSOC_GROUPS = [
   { id: "ebook", labelKey: "assocEbook", exts: ["pdf", "epub", "mobi", "azw3", "azw"] },
 ] as const;
 
-export interface Settings {
+/**
+ * Shared app prefs — `reader.json` key `settings`.
+ * Dirty patches broadcast `settingsChanged`; peers merge only this bag.
+ */
+export interface AppSettings {
+  autoLoadHistory: boolean;
+  /** When true, check GitHub Releases on startup and prompt to download if newer. */
+  checkUpdateOnStartup: boolean;
+  /** When true, fetch remote data manifest.json on startup. */
+  fetchDataManifestOnStartup: boolean;
+  syncCurrentFile: boolean;
+  readSubfolder: boolean;
+  /** When true, PDF pages are rasterized via pdfium; when false, extract embedded images only. */
+  pdfRasterize: boolean;
+  /** Multi-rule filename chapter matching. */
+  chapterRules: ChapterFilenameRule[];
+  historyCount: number;
+  theme: ThemeName;
+  contextMenu: boolean;
+  fileAssociations: string[];
+  /** Overrides only; missing keys use DEFAULT_SHORTCUTS. */
+  shortcuts: Partial<Record<ShortcutActionId, string>>;
+  /** Shared translation config (session + text style live on `reader.translation`). */
+  translation: SharedTranslationSettings;
+  /**
+   * Display-only resolved data root. Never persist a non-empty value — custom
+   * paths live in the Rust locator; empty means “use launch default”.
+   */
+  cacheDir: string;
+  proxyEnabled: boolean;
+  proxyType: "http" | "socks5" | "socks4";
+  proxyHost: string;
+  proxyPort: number;
+  proxyUser: string;
+  proxyPass: string;
+  /** When true, try passwordBook before the file-password dialog. */
+  passwordBookEnabled: boolean;
+  /** Shared archive/PDF passwords (exact strings; not trimmed). */
+  passwordBook: string[];
+}
+
+/**
+ * Reader-window prefs — `reader.json` key `reader`.
+ * Persisted locally; not broadcast / not applied from peer settings sync.
+ */
+export interface ReaderPrefs {
+  backgroundColor: string;
   scrollDelta: number;
   scrollTrack: ScrollTrackBehavior;
   /** When false, hide stage scrollbars even if the page is larger than the canvas. */
@@ -159,23 +223,10 @@ export interface Settings {
   playIntervalMs: number;
   playAfterScrollPageMs: number;
   playNoScrollPageMs: number;
-  autoLoadHistory: boolean;
-  /** When true, check GitHub Releases on startup and prompt to download if newer. */
-  checkUpdateOnStartup: boolean;
-  /** When true, fetch remote data manifest.json on startup. */
-  fetchDataManifestOnStartup: boolean;
-  syncCurrentFile: boolean;
-  readSubfolder: boolean;
-  /** When true, PDF pages are rasterized via pdfium; when false, extract embedded images only. */
-  pdfRasterize: boolean;
-  backgroundColor: string;
-  /** Multi-rule filename chapter matching. */
-  chapterRules: ChapterFilenameRule[];
   /** Windowed sidebar width (px); persisted. */
   sidebarWidth: number;
   /** Windowed sidebar open/closed; persisted. Float reveal in overlay is separate. */
   sidebarOpen: boolean;
-  historyCount: number;
   readingMode: ReadingMode;
   spreadGap: number;
   stagePadX: number;
@@ -195,35 +246,158 @@ export interface Settings {
   zoom: number;
   minZoom: number;
   maxZoom: number;
-  theme: ThemeName;
   /** Windowed chrome overlay (hide titlebar/toolbar like fullscreen). */
   minimalist: boolean;
-  contextMenu: boolean;
-  fileAssociations: string[];
   /** Image render / enhance profile (classic, realtime, or neural:assetId). */
   renderProfile: RenderProfile;
   /** CSS filter percents; 100 = neutral. */
   brightness: number;
   contrast: number;
   saturation: number;
-  /** Overrides only; missing keys use DEFAULT_SHORTCUTS. */
-  shortcuts: Partial<Record<ShortcutActionId, string>>;
-  translation: TranslationSettings;
-  /**
-   * Display-only resolved data root. Never persist a non-empty value — custom
-   * paths live in the Rust locator; empty means “use launch default”.
-   */
-  cacheDir: string;
   /** Long-edge pixel target for neural upscale (also the skip threshold). */
   neuralTargetSize: number;
   /** Show shimmer overlay on a page while neural upscale is in flight. */
   neuralShimmer: boolean;
-  proxyEnabled: boolean;
-  proxyType: "http" | "socks5" | "socks4";
-  proxyHost: string;
-  proxyPort: number;
-  proxyUser: string;
-  proxyPass: string;
+  /** Window-local translation picks + overlay text style. */
+  translation: TranslationSessionPrefs;
+}
+
+/**
+ * Runtime bag = shared settings ∪ reader prefs (single reactive for UI).
+ * `translation` is the full merged object; disk splits it across the two store keys.
+ */
+export type Settings = Omit<AppSettings, "translation"> &
+  Omit<ReaderPrefs, "translation"> & {
+    translation: TranslationSettings;
+  };
+
+const APP_SETTINGS_KEYS = [
+  "autoLoadHistory",
+  "checkUpdateOnStartup",
+  "fetchDataManifestOnStartup",
+  "syncCurrentFile",
+  "readSubfolder",
+  "pdfRasterize",
+  "chapterRules",
+  "historyCount",
+  "theme",
+  "contextMenu",
+  "fileAssociations",
+  "shortcuts",
+  "translation",
+  "cacheDir",
+  "proxyEnabled",
+  "proxyType",
+  "proxyHost",
+  "proxyPort",
+  "proxyUser",
+  "proxyPass",
+  "passwordBookEnabled",
+  "passwordBook",
+] as const satisfies readonly (keyof AppSettings)[];
+
+const READER_PREFS_KEYS = [
+  "backgroundColor",
+  "scrollDelta",
+  "scrollTrack",
+  "showScrollbar",
+  "smoothScroll",
+  "playScrollMode",
+  "playSmoothStep",
+  "playSmoothInterval",
+  "playIntervalStep",
+  "playIntervalStepMode",
+  "playIntervalMs",
+  "playAfterScrollPageMs",
+  "playNoScrollPageMs",
+  "sidebarWidth",
+  "sidebarOpen",
+  "readingMode",
+  "spreadGap",
+  "stagePadX",
+  "stagePadY",
+  "spreadEqualHeight",
+  "spreadAlign",
+  "minimalistShowSeek",
+  "minimalistShowPage",
+  "fullscreenShowSeek",
+  "fullscreenShowPage",
+  "fullscreenShowTime",
+  "thumbShowIndex",
+  "thumbShowName",
+  "thumbSize",
+  "modeFits",
+  "zoom",
+  "minZoom",
+  "maxZoom",
+  "minimalist",
+  "renderProfile",
+  "brightness",
+  "contrast",
+  "saturation",
+  "neuralTargetSize",
+  "neuralShimmer",
+  "translation",
+] as const satisfies readonly (keyof ReaderPrefs)[];
+
+const APP_SETTINGS_KEY_SET = new Set<string>(APP_SETTINGS_KEYS);
+const READER_PREFS_KEY_SET = new Set<string>(READER_PREFS_KEYS);
+
+function pickKeyedFields(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) out[key] = raw[key];
+  }
+  return out;
+}
+
+/** Exact `settings` store bag (AppSettings keys only; translation without session picks). */
+function toAppSettingsBag(bag: Record<string, unknown>): Record<string, unknown> {
+  const out = pickKeyedFields(bag, APP_SETTINGS_KEYS);
+  if (out.translation != null) {
+    out.translation = stripTranslationSessionPrefs(
+      mergeTranslationSettings(out.translation as Partial<TranslationSettings>),
+    );
+  }
+  return out;
+}
+
+/** Exact `reader` store bag (ReaderPrefs keys only; translation = session picks). */
+function toReaderPrefsBag(
+  bag: Record<string, unknown>,
+  translation: TranslationSettings,
+): Record<string, unknown> {
+  const out = pickKeyedFields(bag, READER_PREFS_KEYS);
+  out.translation = pickTranslationSessionPrefs(
+    (bag.translation as Partial<TranslationSettings> | undefined) ?? translation,
+  );
+  return out;
+}
+
+function isAppSettingsKey(key: string): boolean {
+  return APP_SETTINGS_KEY_SET.has(key);
+}
+
+function isReaderPrefsKey(key: string): boolean {
+  return READER_PREFS_KEY_SET.has(key);
+}
+
+function mergeLoadedTranslation(
+  shared: Partial<SharedTranslationSettings> | null | undefined,
+  session: Partial<TranslationSessionPrefs> | null | undefined,
+): TranslationSettings {
+  return mergeTranslationSettings({ ...(shared ?? {}), ...(session ?? {}) });
+}
+
+function pickReaderPrefsWithoutTranslation(
+  raw: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = pickKeyedFields(raw, READER_PREFS_KEYS);
+  delete out.translation;
+  return out;
 }
 
 export const ARCHIVE_EXTS = [
@@ -520,6 +694,8 @@ const defaultSettings = (): Settings => ({
   proxyPort: 7890,
   proxyUser: "",
   proxyPass: "",
+  passwordBookEnabled: true,
+  passwordBook: [],
 });
 
 export function normalizeColorPercent(value: unknown, fallback = 100): number {
@@ -596,6 +772,8 @@ function applySettings(saved: Partial<Settings>) {
   settings.proxyPort = Number.isFinite(port) && port > 0 ? Math.round(port) : 7890;
   settings.proxyUser = typeof saved.proxyUser === "string" ? saved.proxyUser : "";
   settings.proxyPass = typeof saved.proxyPass === "string" ? saved.proxyPass : "";
+  settings.passwordBookEnabled = saved.passwordBookEnabled !== false;
+  settings.passwordBook = normalizePasswordBook(saved.passwordBook);
   settings.minimalist = !!settings.minimalist;
   settings.syncCurrentFile = !!saved.syncCurrentFile;
   settings.checkUpdateOnStartup = saved.checkUpdateOnStartup !== false;
@@ -1573,6 +1751,8 @@ export const bookmarkDialog = reactive({
   editIndex: null as number | null,
 });
 export const opening = ref(false);
+/** Optional center-status override while `opening` (e.g. password-book progress). */
+export const openingStatusText = ref<string | null>(null);
 export const showEmpty = ref(false);
 
 const PASSWORD_REQUIRED = "password_required";
@@ -1581,25 +1761,30 @@ const PASSWORD_INCORRECT = "password_incorrect";
 const LEGACY_PASSWORD_REQUIRED = "pdf_password_required";
 const LEGACY_PASSWORD_INCORRECT = "pdf_password_incorrect";
 
-export type PdfPasswordPromptState = {
-  wrong: boolean;
-  resolve: (value: string | null) => void;
+export type FilePasswordPromptResult = {
+  password: string;
+  addToPasswordBook: boolean;
 };
 
-export const pdfPasswordPrompt = ref<PdfPasswordPromptState | null>(null);
+export type FilePasswordPromptState = {
+  wrong: boolean;
+  resolve: (value: FilePasswordPromptResult | null) => void;
+};
 
-export function resolvePdfPasswordPrompt(value: string | null) {
-  const prompt = pdfPasswordPrompt.value;
+export const filePasswordPrompt = ref<FilePasswordPromptState | null>(null);
+
+export function resolveFilePasswordPrompt(value: FilePasswordPromptResult | null) {
+  const prompt = filePasswordPrompt.value;
   if (!prompt) return;
-  pdfPasswordPrompt.value = null;
+  filePasswordPrompt.value = null;
   prompt.resolve(value);
 }
 
-function askFilePassword(wrong: boolean): Promise<string | null> {
+function askFilePassword(wrong: boolean): Promise<FilePasswordPromptResult | null> {
   return new Promise((resolve) => {
-    const previous = pdfPasswordPrompt.value;
+    const previous = filePasswordPrompt.value;
     if (previous) previous.resolve(null);
-    pdfPasswordPrompt.value = { wrong, resolve };
+    filePasswordPrompt.value = { wrong, resolve };
   });
 }
 
@@ -2005,6 +2190,10 @@ let scrollByDelta: ((dy: number, animate?: boolean) => boolean) | null = null;
 let playScrollHost: HTMLElement | null = null;
 let pageStage: HTMLElement | null = null;
 let store: Store | null = null;
+/** Separate high-churn store (`history.json`); not the prefs `store`. */
+let historyStore: Store | null = null;
+
+const LOCAL_HISTORY_KEY = "supermanga-history";
 
 export function bindScroll(
   fn: ((dy: number, animate?: boolean) => boolean) | null,
@@ -2440,6 +2629,104 @@ export async function openNewWindow() {
   });
 }
 
+/** Reload shared settings (+ locale) from disk into this process (peer sync). */
+/** Peer sync: reload shared `settings` (+ locale) only; keep in-memory `reader` prefs. */
+export async function reloadSettingsFromDisk(): Promise<void> {
+  if (!store) return;
+  suppressSettingsPersist = true;
+  suppressPeerUiBroadcast = true;
+  try {
+    await store.reload({ ignoreDefaults: true });
+    const savedSettings = await store.get<Partial<AppSettings>>(STORE_KEY_SETTINGS);
+    const savedLocale = await store.get<Locale>("locale");
+    const prevCacheDir = settings.cacheDir;
+    const raw = toRaw(settings) as Record<string, unknown>;
+    const readerSnap = pickReaderPrefsWithoutTranslation(raw);
+    const sessionSnap = pickTranslationSessionPrefs(settings.translation);
+    applySettings({
+      ...(savedSettings ?? {}),
+      ...readerSnap,
+      translation: mergeLoadedTranslation(savedSettings?.translation, sessionSnap),
+    } as Partial<Settings>);
+    // Keep the display-only resolved path; disk pin stays empty.
+    settings.cacheDir = prevCacheDir;
+    settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
+    settings.contextMenu = !!settings.contextMenu;
+    settings.translation = await hydrateTranslationSecretsFromVault(settings.translation);
+    settings.translation = mergeLoadedTranslation(settings.translation, sessionSnap);
+    dirtySettingsKeys.clear();
+    persistedSettingsBaseline = captureSettingsPersistBaseline();
+    if (isLocale(savedLocale) && i18n.global.locale.value !== savedLocale) {
+      i18n.global.locale.value = savedLocale;
+      await syncTitle();
+    }
+  } finally {
+    suppressPeerUiBroadcast = false;
+    suppressSettingsPersist = false;
+  }
+}
+
+/** Pull latest shared password book from disk into `settings.passwordBook`. */
+export async function reloadPasswordBookFromDisk(): Promise<string[]> {
+  if (!store) return settings.passwordBook.slice();
+  await reloadSettingsFromDisk();
+  return settings.passwordBook.slice();
+}
+
+async function persistPasswordBookNow(book: string[]) {
+  settings.passwordBook = normalizePasswordBook(book);
+  dirtySettingsKeys.add("passwordBook");
+  await persistSettings();
+}
+
+export async function savePasswordBookList(book: string[]) {
+  await persistPasswordBookNow(book);
+}
+
+type PasswordBookTryOutcome =
+  | { status: "hit"; password: string }
+  | { status: "not_encrypted" }
+  | { status: "failed" };
+
+async function tryPasswordBook(
+  path: string,
+  passwords: string[],
+): Promise<PasswordBookTryOutcome> {
+  if (!passwords.length) return { status: "failed" };
+  const total = passwords.length;
+  openingStatusText.value = i18n.global.t("passwordBookTrying", {
+    current: 1,
+    total,
+  });
+  const unlisten = await listen<{ current: number; total: number }>(
+    "password-book-progress",
+    (event) => {
+      const current = Math.max(1, event.payload.current || 1);
+      const progressTotal = Math.max(total, event.payload.total || total);
+      openingStatusText.value = i18n.global.t("passwordBookTrying", {
+        current,
+        total: progressTotal,
+      });
+    },
+  );
+  try {
+    const result = await invoke<{ password: string | null }>("try_archive_passwords", {
+      path,
+      passwords,
+      locale: i18n.global.locale.value,
+    });
+    if (result.password == null) return { status: "not_encrypted" };
+    return { status: "hit", password: result.password };
+  } catch (error) {
+    const message = asError(error);
+    if (isPasswordError(message)) return { status: "failed" };
+    throw error;
+  } finally {
+    unlisten();
+    openingStatusText.value = null;
+  }
+}
+
 export async function openComic(path: string) {
   if (!inTauri()) {
     notifyError(i18n.global.t("desktopOnly"));
@@ -2449,8 +2736,12 @@ export async function openComic(path: string) {
   if (opening.value) return;
   showEmpty.value = false;
   opening.value = true;
+  openingStatusText.value = null;
   clearAppToasts("error");
   let password: string | undefined;
+  let triedPasswordBook = false;
+  let passwordFromBook = false;
+  let addManualToBook = false;
   try {
     setDemoUrls(null);
     clearPageRotations();
@@ -2464,6 +2755,13 @@ export async function openComic(path: string) {
           locale: i18n.global.locale.value,
           password: password ?? null,
         });
+        if (
+          password &&
+          settings.passwordBookEnabled &&
+          (passwordFromBook || addManualToBook)
+        ) {
+          await persistPasswordBookNow(prependPassword(settings.passwordBook, password));
+        }
         comic.value = info;
         extracting.value = info.extracting;
         resetExtractProgress(info.extracting ? info.pages.length : 0);
@@ -2505,10 +2803,34 @@ export async function openComic(path: string) {
       } catch (error) {
         const message = asError(error);
         if (isPasswordError(message)) {
+          const required = message === PASSWORD_REQUIRED || message === LEGACY_PASSWORD_REQUIRED;
+          if (required && !triedPasswordBook && settings.passwordBookEnabled) {
+            triedPasswordBook = true;
+            try {
+              const book = await reloadPasswordBookFromDisk();
+              if (book.length) {
+                const outcome = await tryPasswordBook(path, book);
+                if (outcome.status === "hit") {
+                  password = outcome.password;
+                  passwordFromBook = true;
+                  continue;
+                }
+                if (outcome.status === "not_encrypted") {
+                  password = undefined;
+                  continue;
+                }
+              }
+            } catch (bookError) {
+              notifyError(asError(bookError));
+              return;
+            }
+          }
           opening.value = false;
+          openingStatusText.value = null;
           const next = await askFilePassword(isPasswordIncorrect(message));
           if (next == null) return;
-          password = next;
+          password = next.password;
+          addManualToBook = settings.passwordBookEnabled && next.addToPasswordBook;
           opening.value = true;
           continue;
         }
@@ -2519,6 +2841,7 @@ export async function openComic(path: string) {
     }
   } finally {
     opening.value = false;
+    openingStatusText.value = null;
     if (!comic.value) showEmpty.value = true;
   }
 }
@@ -2846,15 +3169,8 @@ export async function removeHistory(path: string) {
 
 /** Re-read shared history from disk (e.g. when opening the Recent menu). */
 export async function refreshHistoryFromStore() {
-  if (!store) {
-    return;
-  }
-  // Other reader processes write the same file; in-memory Store is stale without reload.
-  await store.reload({ ignoreDefaults: true });
-  history.value = sortHistoryList(
-    normalizeHistoryList(await store.get<HistoryItem[]>("history")),
-    settings.historyCount,
-  );
+  if (!historyStore) return;
+  history.value = sortHistoryList(await readHistoryEntriesFromStore(), settings.historyCount);
 }
 
 export async function setLocale(next: Locale, opts?: { fromPeer?: boolean }) {
@@ -2893,6 +3209,11 @@ export async function boot() {
   if (inTauri()) {
     void listen<AppUiSync>(APP_UI_SYNC_EVENT, (event) => {
       const payload = event.payload;
+      if (payload.settingsChanged) {
+        void reloadSettingsFromDisk().catch(() => {});
+        return;
+      }
+      // Fast path for tool windows / pre-persist theme·locale hints.
       if (payload.theme === "light" || payload.theme === "dark") {
         if (settings.theme !== payload.theme) {
           suppressPeerUiBroadcast = true;
@@ -2910,9 +3231,16 @@ export async function boot() {
       }
     });
   }
-  watch(settings, () => {
-    if (ready) schedulePersistSettings();
-  }, { deep: true });
+  persistedSettingsBaseline = captureSettingsPersistBaseline();
+  watch(
+    settings,
+    () => {
+      if (!ready || suppressSettingsPersist) return;
+      collectDirtySettingsKeys();
+      if (dirtySettingsKeys.size) schedulePersistSettings();
+    },
+    { deep: true },
+  );
   // PDF rasterize ↔ extract: cancel in-flight work, drop the other mode's cache, reopen.
   watch(
     () => settings.pdfRasterize,
@@ -3246,11 +3574,17 @@ async function restore() {
   if (inTauri()) {
     const storePath = await getReaderStorePath();
     store = await load(storePath, { autoSave: 200, defaults: {} });
-    const savedSettings = await store.get<Partial<Settings>>("settings");
-    const savedHistory = await store.get<HistoryItem[]>("history");
+    historyStore = await load(await getHistoryStorePath(), { autoSave: false, defaults: {} });
+    const savedSettings = await store.get<Partial<AppSettings>>(STORE_KEY_SETTINGS);
+    const savedReader = await store.get<Partial<ReaderPrefs>>(STORE_KEY_READER);
+    const savedHistory = await historyStore.get<HistoryItem[]>(STORE_KEY_HISTORY);
     const savedLocale = await store.get<Locale>("locale");
     const savedResume = await store.get<boolean>("resumeSession");
-    applySettings(savedSettings ?? {});
+    applySettings({
+      ...(savedSettings ?? {}),
+      ...(savedReader ?? {}),
+      translation: mergeLoadedTranslation(savedSettings?.translation, savedReader?.translation),
+    });
     // Never treat a previously saved absolute cacheDir as a custom pin.
     settings.cacheDir = "";
     settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
@@ -3263,7 +3597,9 @@ async function restore() {
       i18n.global.locale.value = detectSystemLocale();
       await store.set("locale", i18n.global.locale.value);
     }
+    const sessionAfterLoad = pickTranslationSessionPrefs(settings.translation);
     settings.translation = await hydrateTranslationSecretsFromVault(settings.translation);
+    settings.translation = mergeLoadedTranslation(settings.translation, sessionAfterLoad);
     await syncCacheDirFromBackend();
     alignCanvas();
     return;
@@ -3271,19 +3607,24 @@ async function restore() {
   const raw = localStorage.getItem("supermanga");
   if (!raw) {
     i18n.global.locale.value = detectSystemLocale();
+    history.value = normalizeHistoryList(readLocalHistory());
     return;
   }
   const saved = JSON.parse(raw) as {
-    settings?: Partial<Settings>;
-    history?: HistoryItem[];
+    settings?: Partial<AppSettings>;
+    reader?: Partial<ReaderPrefs>;
     locale?: Locale;
     resumeSession?: boolean;
   };
-  applySettings(saved.settings ?? {});
+  applySettings({
+    ...(saved.settings ?? {}),
+    ...(saved.reader ?? {}),
+    translation: mergeLoadedTranslation(saved.settings?.translation, saved.reader?.translation),
+  });
   settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
   settings.contextMenu = !!settings.contextMenu;
   setZoom(settings.zoom);
-  history.value = normalizeHistoryList(saved.history);
+  history.value = normalizeHistoryList(readLocalHistory());
   resumeSession = saved.resumeSession !== false;
   if (isLocale(saved.locale)) i18n.global.locale.value = saved.locale;
   else i18n.global.locale.value = detectSystemLocale();
@@ -3302,40 +3643,174 @@ function schedulePersistSettings() {
   }, 250);
 }
 
+/** When true, settings watch must not schedule persist (peer reload / internal sync). */
+let suppressSettingsPersist = false;
+
+/**
+ * Top-level settings/reader keys this process mutated since the last successful persist.
+ * Persist merges only these onto a freshly reloaded disk snapshot (cross-process RMW).
+ */
+const dirtySettingsKeys = new Set<string>();
+
+/** Baseline used to detect dirty keys (plain JSON clones; `cacheDir` excluded). */
+let persistedSettingsBaseline: Record<string, unknown> | null = null;
+
+/** Display-only; never pin an absolute path from memory onto disk. */
+const SETTINGS_PERSIST_SKIP = new Set<string>(["cacheDir"]);
+
+function settingsPersistEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  try {
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
+
+function cloneSettingsPersistValue(value: unknown): unknown {
+  if (value === undefined) return undefined;
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return value;
+  }
+}
+
+function captureSettingsPersistBaseline(): Record<string, unknown> {
+  const raw = toRaw(settings) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(raw)) {
+    if (SETTINGS_PERSIST_SKIP.has(key)) continue;
+    if (!isAppSettingsKey(key) && !isReaderPrefsKey(key)) continue;
+    out[key] = cloneSettingsPersistValue(raw[key]);
+  }
+  return out;
+}
+
+function rememberPersistedSetting(key: string, value: unknown) {
+  if (!persistedSettingsBaseline || SETTINGS_PERSIST_SKIP.has(key)) return;
+  persistedSettingsBaseline[key] = cloneSettingsPersistValue(value);
+}
+
+function collectDirtySettingsKeys() {
+  if (!persistedSettingsBaseline) return;
+  const raw = toRaw(settings) as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (SETTINGS_PERSIST_SKIP.has(key)) continue;
+    if (!isAppSettingsKey(key) && !isReaderPrefsKey(key)) continue;
+    if (!settingsPersistEqual(raw[key], persistedSettingsBaseline[key])) {
+      dirtySettingsKeys.add(key);
+    }
+  }
+}
+
+function buildPersistPatchValue(key: string, raw: Record<string, unknown>): unknown {
+  if (key === "passwordBook") {
+    return normalizePasswordBook(raw.passwordBook);
+  }
+  return cloneSettingsPersistValue(raw[key]);
+}
+
 async function persistSettings() {
   if (!ready) return;
   window.clearTimeout(settingsPersistTimer);
   settingsPersistChain = settingsPersistChain
     .catch(() => {})
     .then(async () => {
+      collectDirtySettingsKeys();
+      const dirtyKeys = Array.from(dirtySettingsKeys);
+      dirtySettingsKeys.clear();
       // Sync into a copy only — never reassign settings.translation here.
       // Replacing that object re-fires the deep settings watch + OCR clear watch,
       // which made the overlay flicker between empty and covered forever.
       const translationForDisk = syncAiApiKeyIntoVendorSlot(settings.translation);
       if (store) {
-        let vaultOk = false;
-        try {
-          await persistTranslationSecretsToVault(translationForDisk);
-          vaultOk = true;
-        } catch {
-          vaultOk = false;
+        if (dirtyKeys.length) {
+          let vaultOk = false;
+          const touchingTranslation = dirtyKeys.includes("translation");
+          if (touchingTranslation) {
+            try {
+              await persistTranslationSecretsToVault(translationForDisk);
+              vaultOk = true;
+            } catch {
+              vaultOk = false;
+            }
+          }
+          // RMW: patch dirty keys onto the matching store bag (`settings` vs `reader`).
+          await store.reload({ ignoreDefaults: true });
+          const raw = toRaw(settings) as Record<string, unknown>;
+          const settingsPatch: Record<string, unknown> = {};
+          const readerPatch: Record<string, unknown> = {};
+          let translationTouched = false;
+          for (const key of dirtyKeys) {
+            if (SETTINGS_PERSIST_SKIP.has(key)) continue;
+            if (key === "translation") {
+              const shared = vaultOk
+                ? stripTranslationSecretsForDisk(translationForDisk)
+                : translationForDisk;
+              settingsPatch.translation = stripTranslationSessionPrefs(shared);
+              readerPatch.translation = pickTranslationSessionPrefs(translationForDisk);
+              translationTouched = true;
+              continue;
+            }
+            const value = buildPersistPatchValue(key, raw);
+            if (isReaderPrefsKey(key)) {
+              readerPatch[key] = value;
+              continue;
+            }
+            if (isAppSettingsKey(key)) {
+              settingsPatch[key] = value;
+            }
+          }
+          let wroteSharedSettings = false;
+          if (Object.keys(settingsPatch).length) {
+            const disk =
+              ((await store.get(STORE_KEY_SETTINGS)) as Record<string, unknown> | null) ?? {};
+            await store.set(
+              STORE_KEY_SETTINGS,
+              toAppSettingsBag({ ...disk, ...settingsPatch }),
+            );
+            for (const key of Object.keys(settingsPatch)) {
+              if (key === "translation") continue;
+              rememberPersistedSetting(key, settingsPatch[key]);
+            }
+            wroteSharedSettings = true;
+          }
+          if (Object.keys(readerPatch).length) {
+            const disk =
+              ((await store.get(STORE_KEY_READER)) as Record<string, unknown> | null) ?? {};
+            await store.set(
+              STORE_KEY_READER,
+              toReaderPrefsBag({ ...disk, ...readerPatch }, settings.translation),
+            );
+            for (const key of Object.keys(readerPatch)) {
+              if (key === "translation") continue;
+              rememberPersistedSetting(key, readerPatch[key]);
+            }
+          }
+          if (translationTouched) {
+            rememberPersistedSetting(
+              "translation",
+              cloneSettingsPersistValue(toRaw(settings.translation)),
+            );
+          }
+          await store.set("locale", i18n.global.locale.value);
+          // autoSave is debounced; flush so close/restart cannot drop AI vendor/model.
+          await store.save();
+          if (wroteSharedSettings) {
+            void import("./lib/appLog").then(({ broadcastPeerUiSync }) =>
+              broadcastPeerUiSync({ settingsChanged: true }),
+            );
+          }
+          return;
         }
-        // Only strip secrets from reader.json after the vault/file backup succeeded.
-        // Keep cacheDir empty on disk so portable default is not pinned to an absolute path.
-        const diskSettings = {
-          ...settings,
-          cacheDir: "",
-          translation: vaultOk
-            ? stripTranslationSecretsForDisk(translationForDisk)
-            : translationForDisk,
-        };
-        await store.set("settings", diskSettings);
         await store.set("locale", i18n.global.locale.value);
         // autoSave is debounced; flush so close/restart cannot drop AI vendor/model.
         await store.save();
         return;
       }
       writeLocal();
+      persistedSettingsBaseline = captureSettingsPersistBaseline();
     });
   await settingsPersistChain;
 }
@@ -3378,17 +3853,44 @@ function upsertHistoryEntry(disk: HistoryItem[], item: HistoryItem, limit: numbe
   return sortHistoryList(next, limit);
 }
 
+function readLocalHistory(): HistoryItem[] {
+  try {
+    return normalizeHistoryList(JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || "[]"));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalHistory(items: HistoryItem[]) {
+  localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(items));
+}
+
+/** Reload may fail before the first save creates `history.json` — treat as empty. */
+async function readHistoryEntriesFromStore(): Promise<HistoryItem[]> {
+  if (!historyStore) return [];
+  try {
+    await historyStore.reload({ ignoreDefaults: true });
+  } catch {
+    // File missing on first run (os error 2) — keep in-memory defaults.
+  }
+  return normalizeHistoryList(await historyStore.get<HistoryItem[]>(STORE_KEY_HISTORY));
+}
+
+async function writeHistoryEntriesToStore(items: HistoryItem[]) {
+  if (!historyStore) {
+    writeLocalHistory(items);
+    return;
+  }
+  await historyStore.set(STORE_KEY_HISTORY, items);
+  await historyStore.save();
+}
+
 async function writeHistoryList(items: HistoryItem[]) {
   historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
     const limit = Math.max(0, settings.historyCount);
     const next = sortHistoryList(items, limit);
     history.value = next;
-    if (store) {
-      await store.set("history", next);
-      await store.save();
-      return;
-    }
-    writeLocal();
+    await writeHistoryEntriesToStore(next);
   });
   await historyPersistChain;
 }
@@ -3396,17 +3898,16 @@ async function writeHistoryList(items: HistoryItem[]) {
 async function mutateHistoryOnDisk(mutate: (disk: HistoryItem[]) => HistoryItem[]) {
   historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
     const limit = Math.max(0, settings.historyCount);
-    if (store) {
-      await store.reload({ ignoreDefaults: true });
-      const disk = normalizeHistoryList(await store.get<HistoryItem[]>("history"));
+    if (historyStore) {
+      const disk = await readHistoryEntriesFromStore();
       const next = sortHistoryList(mutate(disk), limit);
       history.value = next;
-      await store.set("history", next);
-      await store.save();
+      await writeHistoryEntriesToStore(next);
       return;
     }
-    history.value = sortHistoryList(mutate(history.value), limit);
-    writeLocal();
+    const next = sortHistoryList(mutate(history.value), limit);
+    history.value = next;
+    writeLocalHistory(next);
   });
   await historyPersistChain;
 }
@@ -3417,11 +3918,12 @@ async function persistHistoryEntry(item: HistoryItem) {
 }
 
 function writeLocal() {
+  const raw = { ...(toRaw(settings) as Record<string, unknown>), cacheDir: "" };
   localStorage.setItem(
     "supermanga",
     JSON.stringify({
-      settings: { ...settings, cacheDir: "" },
-      history: history.value,
+      settings: toAppSettingsBag(raw),
+      reader: toReaderPrefsBag(raw, settings.translation),
       locale: i18n.global.locale.value,
       resumeSession,
     }),
@@ -3651,19 +4153,14 @@ function paintDemo(index: number, width: number, height: number, color: string, 
 function runShortcutAction(action: ShortcutActionId) {
   switch (action) {
     case "openArchive":
-      once(() => {
-        void openArchiveDialog();
-      });
+      // These three already call `once()` internally.
+      void openArchiveDialog();
       return;
     case "openFolder":
-      once(() => {
-        void openFolderDialog();
-      });
+      void openFolderDialog();
       return;
     case "openNewWindow":
-      once(() => {
-        void openNewWindow();
-      });
+      void openNewWindow();
       return;
     case "saveImage":
       if (!comic.value) return;
@@ -3675,6 +4172,12 @@ function runShortcutAction(action: ShortcutActionId) {
       if (!comic.value) return;
       once(() => {
         void copyImage();
+      });
+      return;
+    case "imageInfo":
+      if (!comic.value) return;
+      once(() => {
+        openImageInfo();
       });
       return;
     case "closeComic":
@@ -3824,7 +4327,7 @@ export function handleKey(event: KeyboardEvent) {
   }
   if (
     runtimeRestartOpen.value
-    || pdfPasswordPrompt.value
+    || filePasswordPrompt.value
     || settingsOpen.value
     || shortcutsOpen.value
     || bookmarkDialog.open

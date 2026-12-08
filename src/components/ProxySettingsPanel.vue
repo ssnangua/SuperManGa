@@ -5,9 +5,12 @@ import { computed, ref, watch } from "vue";
 import { testDownloadProxy } from "../lib/render/assets";
 import { notifyError, notifyWarning } from "../lib/appToast";
 import { inTauri, downloadNetworkConfig, settings } from "../reader";
-import AppCustomSelect, { type AppSelectOption } from "./AppCustomSelect.vue";
-import SuggestInput, { type SuggestInputItem } from "./SuggestInput.vue";
-import Icon from "./Icon.vue";
+import AppButton from "./AppButton.vue";
+import AppSelect, { type AppSelectOption } from "./AppSelect.vue";
+import AppIcon from "./AppIcon.vue";
+import AppInput from "./AppInput.vue";
+import PasswordInput from "./PasswordInput.vue";
+import AppSuggestInput, { type AppSuggestInputItem } from "./AppSuggestInput.vue";
 import SwitchToggle from "./SwitchToggle.vue";
 
 const { t } = useI18n();
@@ -22,7 +25,7 @@ const proxyTypeOptions: readonly AppSelectOption[] = [
   { id: "socks4", label: "SOCKS4" },
 ];
 
-const proxyTestSuggestions: readonly SuggestInputItem[] = [
+const proxyTestSuggestions: readonly AppSuggestInputItem[] = [
   {
     id: "https://github.com",
     label: "GitHub",
@@ -36,7 +39,6 @@ const proxyTestSuggestions: readonly SuggestInputItem[] = [
 ];
 
 const proxyTestUrl = ref(DEFAULT_PROXY_TEST_URL);
-const showPassword = ref(false);
 const testPhase = ref<TestPhase>("idle");
 const testError = ref("");
 const lastResolvedFingerprint = ref<string | null>(null);
@@ -73,7 +75,6 @@ watch(
     testPhase.value = "idle";
     testError.value = "";
     lastResolvedFingerprint.value = null;
-    showPassword.value = false;
   },
 );
 
@@ -91,9 +92,8 @@ function onProxyType(id: string) {
   settings.proxyType = id === "socks5" || id === "socks4" ? id : "http";
 }
 
-function onPortInput(ev: Event) {
-  const raw = (ev.target as HTMLInputElement).value;
-  const n = Number(raw);
+function onPortModel(value: string | number) {
+  const n = Number(value);
   settings.proxyPort = Number.isFinite(n) && n > 0 ? Math.min(65535, Math.round(n)) : 0;
 }
 
@@ -156,7 +156,7 @@ async function runProxyTest() {
           <div class="proxy-row-main proxy-row-main--baseline">
             <span class="proxy-label proxy-label--short">{{ t("proxyType") }}</span>
             <div class="proxy-field">
-              <AppCustomSelect
+              <AppSelect
                 class="proxy-select"
                 :model-value="settings.proxyType"
                 :options="proxyTypeOptions"
@@ -170,7 +170,7 @@ async function runProxyTest() {
         <div class="proxy-row">
           <div class="proxy-row-main proxy-row-main--baseline">
             <span class="proxy-label proxy-label--short">{{ t("proxyHost") }}</span>
-            <input
+            <AppInput
               v-model="settings.proxyHost"
               class="proxy-text-input"
               type="text"
@@ -185,18 +185,18 @@ async function runProxyTest() {
           <div class="proxy-row-main proxy-row-main--baseline">
             <span class="proxy-label proxy-label--short">{{ t("proxyPort") }}</span>
             <div class="proxy-field">
-              <input
+              <AppInput
                 class="proxy-text-input proxy-text-input--port"
                 type="number"
                 inputmode="numeric"
                 min="1"
                 max="65535"
                 step="1"
-                :value="settings.proxyPort || ''"
+                :model-value="settings.proxyPort || ''"
                 placeholder="7890"
                 autocomplete="off"
                 :aria-label="t('proxyPort')"
-                @input="onPortInput"
+                @update:model-value="onPortModel"
               />
             </div>
           </div>
@@ -205,7 +205,7 @@ async function runProxyTest() {
         <div class="proxy-row">
           <div class="proxy-row-main proxy-row-main--baseline">
             <span class="proxy-label proxy-label--short">{{ t("proxyUser") }}</span>
-            <input
+            <AppInput
               v-model="settings.proxyUser"
               class="proxy-text-input"
               type="text"
@@ -220,24 +220,12 @@ async function runProxyTest() {
           <div class="proxy-row-main proxy-row-main--baseline">
             <span class="proxy-label proxy-label--short">{{ t("proxyPass") }}</span>
             <div class="proxy-field">
-              <div class="input-button-group">
-                <input
-                  v-model="settings.proxyPass"
-                  :type="showPassword ? 'text' : 'password'"
-                  :placeholder="t('optional')"
-                  autocomplete="new-password"
-                  :aria-label="t('proxyPass')"
-                />
-                <button
-                  type="button"
-                  class="input-group-btn"
-                  :title="showPassword ? t('hidePassword') : t('showPassword')"
-                  :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
-                  @click="showPassword = !showPassword"
-                >
-                  <Icon :name="showPassword ? 'eyeOpen' : 'eyeClose'" />
-                </button>
-              </div>
+              <PasswordInput
+                v-model="settings.proxyPass"
+                :placeholder="t('optional')"
+                autocomplete="new-password"
+                :aria-label="t('proxyPass')"
+              />
             </div>
           </div>
         </div>
@@ -248,27 +236,23 @@ async function runProxyTest() {
           <span class="proxy-label proxy-label--short">{{ t("proxyTestLabel") }}</span>
           <div class="proxy-field">
             <div class="proxy-inline-row">
-              <SuggestInput
+              <AppSuggestInput
                 v-model="proxyTestUrl"
                 class="proxy-test-suggest"
                 :items="proxyTestSuggestions"
                 placeholder="https://github.com"
                 :ariaLabel="t('proxyTestLabel')"
               />
-              <button
-                type="button"
+              <AppButton
                 class="connection-test-btn"
-                :class="{
-                  success: testPhase === 'ok',
-                  danger: testPhase === 'fail',
-                }"
+                :type="testPhase === 'ok' ? 'success' : testPhase === 'fail' ? 'danger' : 'default'"
                 :disabled="testPhase === 'pending'"
                 :title="testError || undefined"
                 @click="runProxyTest"
               >
-                <Icon :name="testIcon" :class="{ spinning: testPhase === 'pending' }" />
+                <AppIcon :name="testIcon" :class="{ spinning: testPhase === 'pending' }" />
                 {{ t("proxyTest") }}
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
@@ -318,7 +302,7 @@ async function runProxyTest() {
   min-width: 0;
 }
 
-.proxy-hf-mirror :deep(.suggest-input-field) {
+.proxy-hf-mirror :deep(.app-suggest-input-field) {
   width: 100%;
 }
 
@@ -363,7 +347,7 @@ async function runProxyTest() {
   max-width: 100%;
 }
 
-.proxy-field .input-button-group {
+.proxy-field :deep(.app-input-group) {
   width: 100%;
   min-width: 0;
 }
@@ -428,7 +412,7 @@ async function runProxyTest() {
   width: auto;
 }
 
-.proxy-test-suggest :deep(.suggest-input-field) {
+.proxy-test-suggest :deep(.app-suggest-input-field) {
   width: 100%;
 }
 

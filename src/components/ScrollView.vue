@@ -600,6 +600,7 @@ watch(ocrEnabled, (on) => {
 </template>
 
 <style>
+/* Unscoped: reaches into PageMedia (.page-bitmap) which is a child SFC. */
 .scroll-view {
   overflow-anchor: none;
 }

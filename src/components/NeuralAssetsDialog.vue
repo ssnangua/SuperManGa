@@ -18,8 +18,9 @@ import {
 import { notifyError, notifySuccess } from "../lib/appToast";
 import { hideAppTip, showAppTip } from "../lib/appTip";
 import { neuralAssetsOpen, downloadNetworkConfig } from "../reader";
+import AppButton from "./AppButton.vue";
 import AppModal from "./AppModal.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 
 const { t } = useI18n();
 const rows = ref<ImageAssetInfo[]>([]);
@@ -176,22 +177,22 @@ onUnmounted(() => {
                 @pointerenter="showInstallTip($event, row)"
                 @pointerleave="hideAppTip"
               >
-                <button type="button" :disabled="assetActionDisabled(row)" @click="install(row.id)">
+                <AppButton :disabled="assetActionDisabled(row)" @click="install(row.id)">
                   <span v-if="isModelBusy(row.id)" class="busy-label">
-                    <Icon name="loadingDotsRotate" />
+                    <AppIcon name="loadingDotsRotate" />
                     <template v-if="modelProgress(row.id) != null">{{ modelProgress(row.id) }}%</template>
                     <template v-else>{{
                       row.outdated ? t("assetUpdating") : t("assetInstalling")
                     }}</template>
                   </span>
                   <span v-else-if="row.outdated" class="btn-with-icon">
-                    <Icon name="download" />{{ t("assetUpdate") }}
+                    <AppIcon name="download" />{{ t("assetUpdate") }}
                   </span>
                   <span v-else-if="!row.installed" class="btn-with-icon">
-                    <Icon name="download" />{{ t("assetInstall") }}
+                    <AppIcon name="download" />{{ t("assetInstall") }}
                   </span>
                   <span v-else>{{ assetButtonLabel(row) }}</span>
-                </button>
+                </AppButton>
               </span>
             </div>
           </div>
@@ -202,7 +203,7 @@ onUnmounted(() => {
   </AppModal>
 </template>
 
-<style>
+<style scoped>
 .asset-row {
   display: flex;
   gap: 12px;
@@ -262,24 +263,24 @@ onUnmounted(() => {
   padding-right: 4px;
 }
 
-.app-modal-panel.assets-dialog .asset-block {
+.asset-block {
   gap: 8px;
 }
 
-.app-modal-panel.assets-dialog .asset-block .asset-row {
+.asset-block .asset-row {
   align-items: center;
 }
 
-.app-modal-panel.assets-dialog .asset-block .settings-section-title {
+.asset-block .settings-section-title {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.app-modal-panel.assets-dialog .asset-block .settings-hint {
+.asset-block .settings-hint {
   margin: 0;
 }
 
-.app-modal-panel.assets-dialog .asset-block .asset-lang-tags {
+.asset-block .asset-lang-tags {
   margin-top: 0;
   width: 100%;
 }
@@ -298,8 +299,8 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.busy-label .asset-icon,
-.busy-label .asset-icon svg {
+.busy-label :deep(.app-icon),
+.busy-label :deep(.app-icon svg) {
   width: 22px;
   height: 14px;
 }
@@ -310,9 +311,15 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.btn-with-icon .asset-icon,
-.btn-with-icon .asset-icon svg {
+.btn-with-icon :deep(.app-icon),
+.btn-with-icon :deep(.app-icon svg) {
   width: 14px;
   height: 14px;
+}
+</style>
+<style>
+.app-modal-panel.assets-dialog .app-modal-body {
+  gap: 0;
+  padding-right: 4px;
 }
 </style>

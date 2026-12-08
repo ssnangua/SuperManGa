@@ -7,6 +7,7 @@ export type ShortcutActionId =
   | "openNewWindow"
   | "saveImage"
   | "copyImage"
+  | "imageInfo"
   | "closeComic"
   | "closeWindow"
   | "settings"
@@ -36,7 +37,7 @@ export type ShortcutBindingMap = Record<ShortcutActionId, string>;
 export type ShortcutAction = {
   id: ShortcutActionId;
   labelKey: MessageKey;
-  /** Icon.vue asset name when the action has a matching toolbar/menu icon. */
+  /** AppIcon asset name when the action has a matching toolbar/menu icon. */
   icon?: string;
   /** When false, the binding stays active but is omitted from the shortcuts list. */
   listed?: boolean;
@@ -54,6 +55,7 @@ export const SHORTCUT_ACTIONS: readonly ShortcutAction[] = [
   { id: "ocrTranslate", labelKey: "enableTranslation", icon: "translate", needsComic: true },
   { id: "ocrRetranslate", labelKey: "retranslatePage", needsComic: true },
   { id: "magnifier", labelKey: "magnifier", icon: "lens", needsComic: true },
+  { id: "imageInfo", labelKey: "imageInfo", icon: "info", needsComic: true },
   { id: "copyImage", labelKey: "copyImage", icon: "copy", needsComic: true },
   { id: "saveImage", labelKey: "saveImageAs", icon: "save", needsComic: true },
   { id: "theme", labelKey: "shortcutTheme", icon: "themeDark" },
@@ -94,6 +96,7 @@ const DEFAULT_SHORTCUTS_WIN: ShortcutBindingMap = {
   openNewWindow: "Control+N",
   saveImage: "Control+S",
   copyImage: "Control+C",
+  imageInfo: "Control+I",
   closeComic: "Control+W",
   closeWindow: "Control+Q",
   settings: "F5",

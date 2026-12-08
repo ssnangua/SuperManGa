@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { load } from "@tauri-apps/plugin-store";
 import { getReaderStorePath } from "./lib/cacheDir";
+import { STORE_KEY_SETTINGS } from "./lib/settingsStore";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -16,6 +17,7 @@ import {
   type LogEntry,
 } from "./lib/appLog";
 import { isLocale } from "./i18n";
+import AppButton from "./components/AppButton.vue";
 
 const { t, locale } = useI18n();
 const host = ref<HTMLElement | null>(null);
@@ -201,7 +203,7 @@ async function hydrateFromStore() {
     const store = await load(storePath, { autoSave: false, defaults: {} });
     const savedLocale = await store.get<string>("locale");
     if (isLocale(savedLocale)) locale.value = savedLocale;
-    const savedSettings = await store.get<{ theme?: string }>("settings");
+    const savedSettings = await store.get<{ theme?: string }>(STORE_KEY_SETTINGS);
     if (savedSettings?.theme === "light") theme = "light";
   } catch {
     // Keep system locale / dark chrome fallback.
@@ -300,7 +302,7 @@ onBeforeUnmount(() => {
   <div class="log-app">
     <div ref="host" class="log-term" />
     <footer class="log-toolbar">
-      <button type="button" class="hover-warning" @click="onClear">{{ t("logClear") }}</button>
+      <AppButton plain type="warning" type-on-hover icon="clean" @click="onClear">{{ t("logClear") }}</AppButton>
     </footer>
   </div>
 </template>

@@ -47,6 +47,25 @@ pub struct EmbeddedImage {
 
 pub use super::{ERR_PASSWORD_INCORRECT, ERR_PASSWORD_REQUIRED};
 
+/// Trailer/catalog `/Encrypt` probe (no pdfium).
+pub fn is_encrypted(path: &Path) -> bool {
+    pdf_is_encrypted(path)
+}
+
+/// Verify a PDF password without opening a comic session. Does not trim `password`.
+pub fn verify_password(
+    app: &AppHandle,
+    path: &Path,
+    locale: &str,
+    password: &str,
+) -> Result<(), String> {
+    let pdfium = try_load_pdfium(app)?;
+    pdfium
+        .load_pdf_from_file(path, Some(password))
+        .map_err(|err| format_pdf_err(err, locale, true))?;
+    Ok(())
+}
+
 pub fn plan_open(
     app: &AppHandle,
     path: &Path,

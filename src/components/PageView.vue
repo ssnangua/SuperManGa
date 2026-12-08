@@ -544,6 +544,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
+/* Unscoped: also styles ScrollView strips (.scroll-view ...) for shared loading/rotate. */
 .page-stage .slot.rotate-guide .page-media,
 .page-stage .slot.rotate-guide img,
 .page-stage .slot.rotate-guide .page-bitmap,

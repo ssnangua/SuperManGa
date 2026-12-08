@@ -3,7 +3,7 @@ import { useI18n } from "vue-i18n";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, useSlots, watch } from "vue";
 
 import { maskModalZIndex, registerMaskModal } from "../lib/maskModal";
-import Icon from "./Icon.vue";
+import AppButton from "./AppButton.vue";
 
 const { t } = useI18n();
 const INSET = 8;
@@ -223,16 +223,14 @@ onBeforeUnmount(() => {
             <h2 v-if="hasTitle" :id="titleId" class="app-modal-title">{{ title }}</h2>
             <div v-if="slots.headerActions || showCloseButton" class="app-modal-header-end">
               <slot name="headerActions" />
-              <button
+              <AppButton
                 v-if="showCloseButton"
-                type="button"
-                class="icon-btn app-modal-close"
+                class="app-modal-close"
+                icon="close"
                 :aria-label="t('close')"
                 :title="t('close')"
                 @click="close"
-              >
-                <Icon name="close" />
-              </button>
+              />
             </div>
           </header>
           <div class="app-modal-body" :class="{ 'no-scroll': !bodyScroll }">
@@ -355,9 +353,9 @@ onBeforeUnmount(() => {
   margin: -4px -6px -4px 0;
 }
 
-/* icon-btn defaults to --icon-size-sm (12px); modal close uses the normal glyph. */
-.app-modal-close :deep(.asset-icon),
-.app-modal-close :deep(.asset-icon svg) {
+/* icon variant defaults to sm; modal close uses the normal glyph. */
+.app-modal-close :deep(.app-icon),
+.app-modal-close :deep(.app-icon svg) {
   width: var(--icon-size);
   height: var(--icon-size);
 }
@@ -383,8 +381,8 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* Slot content (dialogs) — unscoped so labels inside default slot match. */
-.app-modal-panel label {
+/* Slot content (dialogs) ? unscoped so footer/body slot classes apply in every window. */
+.app-modal-panel label:not(.checkbox):not(.check) {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -403,6 +401,25 @@ onBeforeUnmount(() => {
 
 .app-modal-panel p {
   margin: 0;
+}
+
+.app-modal-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-modal-actions.end {
+  justify-content: flex-end;
+}
+
+.app-modal-actions-end {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 </style>
 

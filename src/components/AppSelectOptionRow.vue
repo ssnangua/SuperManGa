@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import type { AppSelectOption } from "./AppCustomSelect.vue";
+import type { AppSelectOption } from "./AppSelect.vue";
 import AppLangTags from "./AppLangTags.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 
 const props = defineProps<{
   option: AppSelectOption;
@@ -48,7 +48,7 @@ const labelStyle = computed(() => {
   <span class="app-select-option-row" :class="{ 'app-select-option-row--stacked': stacked }">
     <span class="app-select-option-row-head">
       <span v-if="option.flag" class="lang-flag" :data-cc="option.flag" aria-hidden="true" />
-      <Icon v-else-if="option.icon" :name="option.icon" class="app-select-option-row-icon" />
+      <AppIcon v-else-if="option.icon" :name="option.icon" class="app-select-option-row-icon" />
       <span
         ref="labelRef"
         class="app-select-option-row-label"

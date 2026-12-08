@@ -62,7 +62,7 @@ watch(visible, (on) => {
   </Teleport>
 </template>
 
-<style>
+<style scoped>
 .app-tip {
   position: fixed;
   z-index: var(--z-tip);

@@ -6,11 +6,21 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { load, type Store } from "@tauri-apps/plugin-store";
 
+import AppButton from "./components/AppButton.vue";
+import AppInput from "./components/AppInput.vue";
 import AppModal from "./components/AppModal.vue";
-import Icon from "./components/Icon.vue";
+import AppIcon from "./components/AppIcon.vue";
+import PasswordBookDialog from "./components/PasswordBookDialog.vue";
+import PasswordInput from "./components/PasswordInput.vue";
 import SwitchToggle from "./components/SwitchToggle.vue";
 import { APP_UI_SYNC_EVENT, type AppUiSync } from "./lib/appLog";
 import { getReaderStorePath } from "./lib/cacheDir";
+import {
+  normalizePasswordBook,
+  prependPassword,
+  readPasswordBookFromStore,
+} from "./lib/passwordBook";
+import { patchSettingsInStore, STORE_KEY_SETTINGS } from "./lib/settingsStore";
 import { isLocale } from "./i18n";
 
 const { t, locale } = useI18n();
@@ -23,6 +33,8 @@ type ConvertPrefs = {
   deleteSource: boolean;
   encryptEnabled: boolean;
   encryptPassword: string;
+  passwordBookEnabled: boolean;
+  alwaysOnTop: boolean;
 };
 
 type ConvertPhase =
@@ -71,18 +83,27 @@ const pdfRasterize = ref(false);
 const deleteSource = ref(true);
 const encryptEnabled = ref(false);
 const encryptPassword = ref("");
-const encryptInput = ref<HTMLInputElement | null>(null);
+const encryptInput = ref<{ focus: () => void; select: () => void } | null>(null);
+const passwordBookEnabled = ref(true);
+const alwaysOnTop = ref(true);
+const passwordBookOpen = ref(false);
+const settingsOpen = ref(false);
+const settingsPane = ref<HTMLElement | null>(null);
+const settingsHasYScroll = ref(false);
 const listBody = ref<HTMLElement | null>(null);
 const headScrollbarPad = ref(0);
+let settingsBodyObserver: ResizeObserver | null = null;
 const converting = ref(false);
 const dropActive = ref(false);
 
 const passwordOpen = ref(false);
 const passwordWrong = ref(false);
 const passwordValue = ref("");
-const revealPassword = ref(false);
-const passwordInput = ref<HTMLInputElement | null>(null);
-let passwordResolve: ((value: string | null) => void) | null = null;
+const addToPasswordBook = ref(false);
+const passwordInput = ref<InstanceType<typeof PasswordInput> | null>(null);
+let passwordResolve: ((value: { password: string; addToPasswordBook: boolean } | null) => void) | null =
+  null;
+const passwordBookStatus = ref<{ id: number; text: string } | null>(null);
 
 let nextId = 1;
 let unlistenProgress: UnlistenFn | null = null;
@@ -103,6 +124,35 @@ function syncHeadScrollbarPad() {
   }
   const hasY = el.scrollHeight > el.clientHeight + 1;
   headScrollbarPad.value = hasY ? Math.max(0, el.offsetWidth - el.clientWidth) : 0;
+}
+
+function settingsScrollEl(): HTMLElement | null {
+  return settingsPane.value?.closest(".app-modal-body") as HTMLElement | null;
+}
+
+function syncSettingsScrollPad() {
+  const el = settingsScrollEl();
+  settingsHasYScroll.value = !!el && el.scrollHeight > el.clientHeight + 1;
+}
+
+function bindSettingsBodyObserver(open: boolean) {
+  settingsBodyObserver?.disconnect();
+  settingsBodyObserver = null;
+  if (!open) {
+    settingsHasYScroll.value = false;
+    return;
+  }
+  void nextTick(() => {
+    const el = settingsScrollEl();
+    if (!el) {
+      settingsHasYScroll.value = false;
+      return;
+    }
+    settingsBodyObserver = new ResizeObserver(() => syncSettingsScrollPad());
+    settingsBodyObserver.observe(el);
+    if (settingsPane.value) settingsBodyObserver.observe(settingsPane.value);
+    syncSettingsScrollPad();
+  });
 }
 
 const controlsDisabled = computed(() => converting.value || passwordOpen.value);
@@ -154,7 +204,7 @@ function refreshWindowTitle() {
 
 function scrollActiveIntoView() {
   void nextTick(() => {
-    const row = listBody.value?.querySelector<HTMLElement>("tr.is-active");
+    const row = listBody.value?.querySelector<HTMLElement>(".convert-row.is-active");
     row?.scrollIntoView({ block: "nearest" });
     syncHeadScrollbarPad();
   });
@@ -214,6 +264,9 @@ function isActiveStatus(status: ConvertPhase): boolean {
 }
 
 function statusText(item: QueueItem): string {
+  if (passwordBookStatus.value?.id === item.id) {
+    return passwordBookStatus.value.text;
+  }
   const label = phaseLabel(item);
   if (
     (item.status === "unpacking" ||
@@ -234,6 +287,14 @@ function applyTheme(theme: "dark" | "light") {
   void getCurrentWindow().setTheme(theme);
 }
 
+async function applyAlwaysOnTop(on: boolean) {
+  try {
+    await getCurrentWindow().setAlwaysOnTop(on);
+  } catch {
+    // ignore (e.g. permission missing in non-tauri)
+  }
+}
+
 function readConvertPrefs(value: unknown): Partial<ConvertPrefs> | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -242,6 +303,10 @@ function readConvertPrefs(value: unknown): Partial<ConvertPrefs> | null {
   if (typeof raw.deleteSource === "boolean") next.deleteSource = raw.deleteSource;
   if (typeof raw.encryptEnabled === "boolean") next.encryptEnabled = raw.encryptEnabled;
   if (typeof raw.encryptPassword === "string") next.encryptPassword = raw.encryptPassword;
+  if (typeof raw.passwordBookEnabled === "boolean") {
+    next.passwordBookEnabled = raw.passwordBookEnabled;
+  }
+  if (typeof raw.alwaysOnTop === "boolean") next.alwaysOnTop = raw.alwaysOnTop;
   return next;
 }
 
@@ -252,6 +317,8 @@ async function saveConvertPrefs() {
     deleteSource: deleteSource.value,
     encryptEnabled: encryptEnabled.value,
     encryptPassword: encryptPassword.value,
+    passwordBookEnabled: passwordBookEnabled.value,
+    alwaysOnTop: alwaysOnTop.value,
   };
   try {
     await prefsStore.set(CONVERT_PREFS_KEY, payload);
@@ -274,7 +341,7 @@ async function hydrateUi() {
     const storePath = await getReaderStorePath();
     const store = await load(storePath, { autoSave: false, defaults: {} });
     prefsStore = store;
-    const settings = (await store.get("settings")) as
+    const settings = (await store.get(STORE_KEY_SETTINGS)) as
       | { theme?: string; language?: string }
       | null;
     if (settings?.theme === "light" || settings?.theme === "dark") {
@@ -291,16 +358,43 @@ async function hydrateUi() {
         if (typeof prefs.deleteSource === "boolean") deleteSource.value = prefs.deleteSource;
         if (typeof prefs.encryptEnabled === "boolean") encryptEnabled.value = prefs.encryptEnabled;
         if (typeof prefs.encryptPassword === "string") encryptPassword.value = prefs.encryptPassword;
+        if (typeof prefs.passwordBookEnabled === "boolean") {
+          passwordBookEnabled.value = prefs.passwordBookEnabled;
+        }
+        if (typeof prefs.alwaysOnTop === "boolean") {
+          alwaysOnTop.value = prefs.alwaysOnTop;
+        }
         await nextTick();
       } finally {
         applyingPrefs = false;
       }
     }
+    await applyAlwaysOnTop(alwaysOnTop.value);
   } catch {
     // ignore
   } finally {
     prefsReady = true;
   }
+}
+
+async function loadPasswordBookForDialog() {
+  if (!prefsStore) return [];
+  return readPasswordBookFromStore(prefsStore);
+}
+
+async function savePasswordBookForDialog(book: string[]) {
+  if (!prefsStore) return;
+  await patchSettingsInStore(prefsStore, {
+    passwordBook: normalizePasswordBook(book),
+  });
+}
+
+async function persistPasswordBookEntry(password: string) {
+  if (!prefsStore || password === "") return;
+  const current = await readPasswordBookFromStore(prefsStore);
+  await patchSettingsInStore(prefsStore, {
+    passwordBook: prependPassword(current, password),
+  });
 }
 
 const CONVERT_EXTS = new Set([
@@ -357,16 +451,19 @@ function clearList() {
   refreshWindowTitle();
 }
 
-function askPassword(wrong: boolean): Promise<string | null> {
+function askPassword(
+  wrong: boolean,
+): Promise<{ password: string; addToPasswordBook: boolean } | null> {
   return new Promise((resolve) => {
     if (passwordResolve) passwordResolve(null);
     passwordWrong.value = wrong;
     passwordValue.value = "";
+    addToPasswordBook.value = false;
     passwordOpen.value = true;
     passwordResolve = resolve;
     void nextTick(() => {
-      passwordInput.value?.focus();
-      passwordInput.value?.select();
+      passwordInput.value?.setRevealed(true);
+      passwordInput.value?.focusSelect();
     });
   });
 }
@@ -375,7 +472,10 @@ function submitPassword() {
   const resolve = passwordResolve;
   passwordResolve = null;
   passwordOpen.value = false;
-  resolve?.(passwordValue.value);
+  resolve?.({
+    password: passwordValue.value,
+    addToPasswordBook: passwordBookEnabled.value && addToPasswordBook.value,
+  });
 }
 
 function cancelPassword() {
@@ -417,8 +517,62 @@ function applyProgress(progress: ConvertProgress) {
   if (progress.error) item.error = progress.error;
 }
 
+type PasswordBookTryOutcome =
+  | { status: "hit"; password: string }
+  | { status: "not_encrypted" }
+  | { status: "failed" };
+
+async function tryPasswordBookForItem(
+  item: QueueItem,
+  passwords: string[],
+): Promise<PasswordBookTryOutcome> {
+  if (!passwords.length) return { status: "failed" };
+  const total = passwords.length;
+  passwordBookStatus.value = {
+    id: item.id,
+    text: t("passwordBookTrying", { current: 1, total }),
+  };
+  const unlisten = await listen<{ current: number; total: number }>(
+    "password-book-progress",
+    (event) => {
+      const current = Math.max(1, event.payload.current || 1);
+      const progressTotal = Math.max(total, event.payload.total || total);
+      passwordBookStatus.value = {
+        id: item.id,
+        text: t("passwordBookTrying", { current, total: progressTotal }),
+      };
+    },
+  );
+  try {
+    const result = await invoke<{ password: string | null }>("try_archive_passwords", {
+      path: item.path,
+      passwords,
+      locale: locale.value,
+    });
+    if (result.password == null) return { status: "not_encrypted" };
+    return { status: "hit", password: result.password };
+  } catch (error) {
+    const message =
+      typeof error === "string"
+        ? error
+        : error && typeof error === "object" && "message" in error
+          ? String((error as { message: unknown }).message)
+          : String(error);
+    if (isPasswordError(message)) return { status: "failed" };
+    throw error;
+  } finally {
+    unlisten();
+    if (passwordBookStatus.value?.id === item.id) {
+      passwordBookStatus.value = null;
+    }
+  }
+}
+
 async function convertOne(item: QueueItem): Promise<void> {
   let password: string | undefined;
+  let triedPasswordBook = false;
+  let passwordFromBook = false;
+  let addManualToBook = false;
   while (true) {
     try {
       const result = await invoke<ConvertResult>("convert_one_to_cbz", {
@@ -432,6 +586,13 @@ async function convertOne(item: QueueItem): Promise<void> {
             ? encryptPassword.value.trim()
             : null,
       });
+      if (
+        password &&
+        passwordBookEnabled.value &&
+        (passwordFromBook || addManualToBook)
+      ) {
+        await persistPasswordBookEntry(password);
+      }
       if (result.outcome === "skipped") {
         item.status = "skipped";
       } else {
@@ -446,13 +607,48 @@ async function convertOne(item: QueueItem): Promise<void> {
             ? String((error as { message: unknown }).message)
             : String(error);
       if (isPasswordError(message)) {
+        if (
+          message === PASSWORD_REQUIRED &&
+          !triedPasswordBook &&
+          passwordBookEnabled.value
+        ) {
+          triedPasswordBook = true;
+          try {
+            const book = prefsStore
+              ? await readPasswordBookFromStore(prefsStore)
+              : normalizePasswordBook([]);
+            if (book.length) {
+              const outcome = await tryPasswordBookForItem(item, book);
+              if (outcome.status === "hit") {
+                password = outcome.password;
+                passwordFromBook = true;
+                continue;
+              }
+              if (outcome.status === "not_encrypted") {
+                password = undefined;
+                continue;
+              }
+            }
+          } catch (bookError) {
+            item.status = "error";
+            item.error =
+              typeof bookError === "string"
+                ? bookError
+                : bookError && typeof bookError === "object" && "message" in bookError
+                  ? String((bookError as { message: unknown }).message)
+                  : String(bookError);
+            return;
+          }
+        }
         item.status = "waitingPassword";
         const next = await askPassword(message === PASSWORD_INCORRECT);
         if (next == null) {
           item.status = "cancelled";
           return;
         }
-        password = next;
+        password = next.password;
+        addManualToBook = passwordBookEnabled.value && next.addToPasswordBook;
+        passwordFromBook = false;
         continue;
       }
       item.status = "error";
@@ -495,6 +691,29 @@ onMounted(async () => {
   });
   unlistenUi = await listen<AppUiSync>(APP_UI_SYNC_EVENT, (event) => {
     const payload = event.payload;
+    if (payload.settingsChanged) {
+      void (async () => {
+        if (!prefsStore) return;
+        try {
+          await prefsStore.reload({ ignoreDefaults: true });
+          const saved = (await prefsStore.get(STORE_KEY_SETTINGS)) as
+            | { theme?: string; language?: string }
+            | null;
+          if (saved?.theme === "light" || saved?.theme === "dark") {
+            applyTheme(saved.theme);
+          }
+          const savedLocale = await prefsStore.get("locale");
+          if (typeof savedLocale === "string" && isLocale(savedLocale)) {
+            locale.value = savedLocale;
+          } else if (saved?.language && isLocale(saved.language)) {
+            locale.value = saved.language;
+          }
+        } catch {
+          // ignore
+        }
+      })();
+      return;
+    }
     if (payload.theme === "light" || payload.theme === "dark") {
       applyTheme(payload.theme);
     }
@@ -524,19 +743,30 @@ watch(locale, () => {
 
 watch(encryptEnabled, (enabled, wasEnabled) => {
   // Only when the user flips off → on; skip restore / window open.
-  if (!enabled || wasEnabled !== false || applyingPrefs || !prefsReady) return;
-  void nextTick(() => {
-    encryptInput.value?.focus();
-    encryptInput.value?.select();
-  });
+  if (enabled && wasEnabled === false && !applyingPrefs && prefsReady) {
+    void nextTick(() => {
+      encryptInput.value?.focus();
+      encryptInput.value?.select();
+    });
+  }
+  if (settingsOpen.value) void nextTick(() => syncSettingsScrollPad());
+});
+
+watch(settingsOpen, (open) => {
+  bindSettingsBodyObserver(open);
 });
 
 watch(
-  [pdfRasterize, deleteSource, encryptEnabled, encryptPassword],
+  [pdfRasterize, deleteSource, encryptEnabled, encryptPassword, passwordBookEnabled, alwaysOnTop],
   () => {
     scheduleSaveConvertPrefs();
   },
 );
+
+watch(alwaysOnTop, (on) => {
+  if (applyingPrefs) return;
+  void applyAlwaysOnTop(on);
+});
 
 watch(listBody, (el) => {
   bindListBodyObserver(el);
@@ -554,6 +784,8 @@ onBeforeUnmount(() => {
   if (prefsReady) void saveConvertPrefs();
   listBodyObserver?.disconnect();
   listBodyObserver = null;
+  settingsBodyObserver?.disconnect();
+  settingsBodyObserver = null;
   unlistenProgress?.();
   unlistenUi?.();
   unlistenDrop?.();
@@ -569,48 +801,33 @@ onBeforeUnmount(() => {
           class="convert-list-head"
           :style="{ paddingRight: headScrollbarPad ? `${headScrollbarPad}px` : undefined }"
         >
-          <table class="convert-table">
-            <colgroup>
-              <col class="col-name" />
-              <col class="col-status" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th class="col-name">{{ t("convertColName") }}</th>
-                <th class="col-status">{{ t("convertColStatus") }}</th>
-              </tr>
-            </thead>
-          </table>
+          <div class="convert-row convert-row--head">
+            <span class="convert-row-name">{{ t("convertColName") }}</span>
+            <span class="convert-row-status">{{ t("convertColStatus") }}</span>
+          </div>
         </div>
         <div ref="listBody" class="convert-list-body">
-          <table class="convert-table">
-            <colgroup>
-              <col class="col-name" />
-              <col class="col-status" />
-            </colgroup>
-            <tbody>
-              <tr
-                v-for="item in items"
-                :key="item.id"
-                :class="{ 'is-active': isActiveStatus(item.status) }"
-              >
-                <td class="col-name" :title="item.path">{{ item.name }}</td>
-                <td
-                  class="col-status"
-                  :class="{
-                    ok: item.status === 'done',
-                    skipped: item.status === 'skipped',
-                    cancelled: item.status === 'cancelled',
-                    err: item.status === 'error',
-                    active: isActiveStatus(item.status),
-                  }"
-                >
-                  <Icon v-if="item.status === 'done'" name="checked" class="convert-status-check" />
-                  <template v-else>{{ statusText(item) }}</template>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div
+            v-for="item in items"
+            :key="item.id"
+            class="convert-row"
+            :class="{ 'is-active': isActiveStatus(item.status) }"
+          >
+            <span class="convert-row-name" :title="item.path">{{ item.name }}</span>
+            <span
+              class="convert-row-status"
+              :class="{
+                ok: item.status === 'done',
+                skipped: item.status === 'skipped',
+                cancelled: item.status === 'cancelled',
+                err: item.status === 'error',
+                active: isActiveStatus(item.status),
+              }"
+            >
+              <AppIcon v-if="item.status === 'done'" name="checked" class="convert-status-check" />
+              <template v-else>{{ statusText(item) }}</template>
+            </span>
+          </div>
         </div>
       </template>
       <div v-else class="convert-empty">
@@ -625,34 +842,97 @@ onBeforeUnmount(() => {
 
     <footer class="convert-bar">
       <div class="convert-bar-left">
-        <label class="convert-switch">
-          <SwitchToggle v-model="pdfRasterize" size="sm" :disabled="controlsDisabled" />
-          <span>{{ t("pdfRasterize") }}</span>
-        </label>
-        <label class="convert-switch">
-          <SwitchToggle v-model="deleteSource" size="sm" :disabled="controlsDisabled" />
-          <span>{{ t("convertDeleteSource") }}</span>
-        </label>
-        <label class="convert-encrypt">
-          <SwitchToggle v-model="encryptEnabled" size="sm" :disabled="controlsDisabled" />
-          <span>{{ t("convertEncrypt") }}</span>
-          <input
-            v-if="encryptEnabled"
-            ref="encryptInput"
-            v-model="encryptPassword"
-            class="convert-encrypt-input"
-            type="text"
-            :disabled="controlsDisabled"
-            :placeholder="t('convertEncryptPlaceholder')"
-            autocomplete="off"
-            spellcheck="false"
-          />
+        <AppButton plain icon="setting" @click="settingsOpen = true">
+          {{ t("settings") }}
+        </AppButton>
+        <label class="convert-always-on-top">
+          <SwitchToggle v-model="alwaysOnTop" size="sm" :aria-label="t('convertAlwaysOnTop')" />
+          <span>{{ t("convertAlwaysOnTop") }}</span>
         </label>
       </div>
-      <button type="button" :disabled="controlsDisabled || !items.length" @click="clearList">
+      <AppButton
+        plain
+        type="warning"
+        type-on-hover
+        icon="clean"
+        :disabled="controlsDisabled || !items.length"
+        @click="clearList"
+      >
         {{ t("convertClear") }}
-      </button>
+      </AppButton>
     </footer>
+
+    <AppModal
+      v-model="settingsOpen"
+      :title="t('settingsTitle')"
+      max-width="640px"
+      panel-class="convert-settings-dialog"
+      :mask-closable="false"
+    >
+      <div
+        ref="settingsPane"
+        class="convert-settings"
+        :class="{ 'has-y-scroll': settingsHasYScroll }"
+      >
+        <div class="settings-body">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <span class="settings-label">{{ t("passwordBookEnabled") }}</span>
+              <div class="settings-row-controls">
+                <AppButton
+                  v-if="passwordBookEnabled"
+                  plain
+                  :disabled="controlsDisabled"
+                  @click="passwordBookOpen = true"
+                >
+                  {{ t("passwordBookManage") }}
+                </AppButton>
+                <SwitchToggle v-model="passwordBookEnabled" :disabled="controlsDisabled" />
+              </div>
+            </div>
+            <p class="settings-hint">{{ t("passwordBookEnabledHint") }}</p>
+          </div>
+        </div>
+        <div class="settings-body">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <span class="settings-label">{{ t("pdfRasterize") }}</span>
+              <SwitchToggle v-model="pdfRasterize" :disabled="controlsDisabled" />
+            </div>
+            <p class="settings-hint settings-hint-preline">{{ t("pdfRasterizeHint") }}</p>
+          </div>
+        </div>
+        <div class="settings-body">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <span class="settings-label">{{ t("convertEncrypt") }}</span>
+              <div class="settings-row-controls">
+                <AppInput
+                  v-if="encryptEnabled"
+                  ref="encryptInput"
+                  v-model="encryptPassword"
+                  class="convert-encrypt-input"
+                  type="text"
+                  :disabled="controlsDisabled"
+                  :placeholder="t('convertEncryptPlaceholder')"
+                  autocomplete="off"
+                  :spellcheck="false"
+                />
+                <SwitchToggle v-model="encryptEnabled" :disabled="controlsDisabled" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="settings-body">
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <span class="settings-label">{{ t("convertDeleteSource") }}</span>
+              <SwitchToggle v-model="deleteSource" :disabled="controlsDisabled" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </AppModal>
 
     <div v-if="dropActive" class="drop-overlay" aria-hidden="true">
       <div class="drop-overlay-frame">
@@ -662,44 +942,49 @@ onBeforeUnmount(() => {
 
     <AppModal
       v-model="passwordOpen"
-      :title="t('pdfPasswordTitle')"
+      :title="t('filePasswordTitle')"
       :mask-closable="false"
       :close-on-esc="true"
       :body-scroll="false"
       max-width="440px"
-      panel-class="pdf-password-dialog"
+      panel-class="file-password-dialog"
       @update:model-value="(open) => { if (!open) cancelPassword(); }"
     >
-      <p class="pdf-password-msg">
-        {{ passwordWrong ? t("pdfPasswordWrong") : t("pdfPasswordRequired") }}
-      </p>
-      <input
+      <PasswordInput
         ref="passwordInput"
         v-model="passwordValue"
-        class="pdf-password-input"
-        :type="revealPassword ? 'text' : 'password'"
-        :placeholder="t('pdfPasswordPlaceholder')"
-        autocomplete="off"
-        spellcheck="false"
-        @keydown.enter.prevent="submitPassword"
+        :placeholder="passwordWrong ? t('filePasswordWrong') : t('filePasswordPlaceholder')"
+        persist-key="supermanga.filePromptShowPassword"
+        @keydown="(event) => { if (event.key === 'Enter') { event.preventDefault(); submitPassword(); } }"
       />
       <template #footer>
         <div class="app-modal-actions">
-          <label class="checkbox pdf-password-reveal">
-            <input v-model="revealPassword" type="checkbox" />
-            <span class="checkbox-label">{{ t("revealPassword") }}</span>
+          <label v-if="passwordBookEnabled" class="file-password-add-book">
+            <SwitchToggle
+              v-model="addToPasswordBook"
+              size="sm"
+              :aria-label="t('passwordBookAddOnOpen')"
+            />
+            <span>{{ t("passwordBookAddOnOpen") }}</span>
           </label>
           <div class="app-modal-actions-end">
-            <button type="button" class="ghost" @click="cancelPassword">{{ t("cancel") }}</button>
-            <button type="button" class="primary" @click="submitPassword">{{ t("ok") }}</button>
+            <AppButton plain @click="cancelPassword">{{ t("cancel") }}</AppButton>
+            <AppButton type="primary" @click="submitPassword">{{ t("ok") }}</AppButton>
           </div>
         </div>
       </template>
     </AppModal>
+
+    <PasswordBookDialog
+      v-model="passwordBookOpen"
+      :load-book="loadPasswordBookForDialog"
+      :save-book="savePasswordBookForDialog"
+    />
   </div>
 </template>
 
 <style>
+/* Convert window entry: html/body + panel-class chrome for nested dialogs. */
 html,
 body,
 #app {
@@ -730,10 +1015,6 @@ body,
   box-sizing: border-box;
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
-}
-
-.convert-list-head .convert-table th {
-  border-bottom: none;
 }
 
 .convert-list-body {
@@ -771,79 +1052,63 @@ body,
   list-style: disc;
 }
 
-.convert-table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
+.convert-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
 
-.convert-table col.col-name {
-  width: 62%;
-}
-
-.convert-table col.col-status {
-  width: 38%;
-}
-
-.convert-table th,
-.convert-table td {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-
-.convert-table th.col-status,
-.convert-table td.col-status {
-  text-align: right;
-}
-
-.convert-table th {
-  background: var(--chrome);
+.convert-row--head {
+  border-bottom: none;
   color: var(--muted);
   font-weight: 600;
 }
 
-.convert-table .col-name {
+.convert-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
   word-break: break-all;
 }
 
-.convert-table .col-status {
+.convert-row-status {
+  flex: 0 0 auto;
+  max-width: min(280px, 45%);
   color: var(--muted);
   text-align: right;
   white-space: nowrap;
 }
 
-.convert-table .col-status.active {
+.convert-row-status.active {
   color: var(--accent);
 }
 
-.convert-table .col-status.ok {
+.convert-row-status.ok {
   color: var(--success);
 }
 
-.convert-table .col-status.skipped {
+.convert-row-status.skipped {
   color: var(--muted);
 }
 
-.convert-table .col-status.cancelled {
+.convert-row-status.cancelled {
   color: var(--warning);
 }
 
-.convert-table .col-status.err {
+.convert-row-status.err {
   color: var(--danger);
   white-space: normal;
   word-break: break-word;
 }
 
-.convert-table .col-status .convert-status-check,
-.convert-table .col-status .convert-status-check.asset-icon,
-.convert-table .col-status .convert-status-check.asset-icon svg {
-  display: inline-block;
+.convert-row-status .convert-status-check,
+.convert-row-status .convert-status-check.app-icon,
+.convert-row-status .convert-status-check.app-icon svg {
+  display: block;
   width: 16px;
   height: 16px;
-  vertical-align: -3px;
 }
 
 .convert-bar {
@@ -862,17 +1127,12 @@ body,
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
   flex: 1 1 auto;
-  overflow: hidden;
 }
 
-.convert-bar > button {
-  flex: 0 0 auto;
-}
-
-.convert-switch {
+.convert-always-on-top {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -884,71 +1144,108 @@ body,
   white-space: nowrap;
 }
 
-.convert-encrypt {
+.convert-bar > .app-button {
+  flex: 0 0 auto;
+}
+
+.convert-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.convert-settings.has-y-scroll {
+  /* Leave room between cards and the classic scrollbar (match settings tab scroller). */
+  padding-right: 12px;
+}
+
+.convert-settings .settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+
+.convert-settings .settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.convert-settings .settings-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 16px;
+  min-width: 0;
+}
+
+.convert-settings .settings-label {
+  font-size: 14px;
+  color: var(--ink);
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.convert-settings .settings-row-main > :last-child {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.convert-settings .settings-row-controls {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--ink);
-  user-select: none;
-  white-space: nowrap;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
-/* Beat global input[type="text"] { line-height: 18px } so the bar doesn't grow. */
-.convert-encrypt input.convert-encrypt-input {
-  width: 100px;
-  min-width: 0;
-  max-width: 100%;
+.convert-settings .settings-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.convert-settings .settings-hint-preline {
+  white-space: pre-line;
+}
+
+.convert-settings .convert-encrypt-input {
+  width: 140px;
+  max-width: 40vw;
   box-sizing: border-box;
-  height: calc(1.2em + 2 * var(--control-pad-y) + 2px);
-  padding-block: 0;
-  font-size: inherit;
-  line-height: calc(1.2em + 2 * var(--control-pad-y));
-  background-color: var(--bg);
+  flex: 0 0 auto;
 }
 
-.app-modal-panel.pdf-password-dialog {
+.app-modal-backdrop .app-modal-panel.convert-settings-dialog {
+  background: var(--surface);
+  max-height: min(90vh, 560px);
+}
+
+.app-modal-panel.convert-settings-dialog .app-modal-body {
+  gap: 0;
+}
+
+.app-modal-panel.file-password-dialog {
   max-height: min(90vh, 320px);
 }
 
-.app-modal-panel.pdf-password-dialog .app-modal-body {
+.app-modal-panel.file-password-dialog .app-modal-body {
   gap: 12px;
 }
 
-.app-modal-panel.pdf-password-dialog .pdf-password-msg {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
-  word-break: break-word;
-}
-
-.app-modal-panel.pdf-password-dialog .pdf-password-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  font-size: 14px;
-  line-height: 1.4;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--field);
-  color: var(--ink);
-}
-
-.app-modal-panel.pdf-password-dialog .pdf-password-input:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-}
-
-.app-modal-panel.pdf-password-dialog .pdf-password-reveal {
+.app-modal-panel.file-password-dialog .file-password-add-book {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
   font-size: 13px;
-}
-
-.app-modal-panel.pdf-password-dialog button.primary:not(:disabled) {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
 }
 </style>

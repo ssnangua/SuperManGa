@@ -9,8 +9,9 @@ import {
   watch,
 } from "vue";
 import { type AppLangTag } from "./AppLangTags.vue";
+import AppInput from "./AppInput.vue";
 import AppSelectOptionRow from "./AppSelectOptionRow.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 import LoadingDotsBounce from "./LoadingDotsBounce.vue";
 import "../lib/langFlag.css";
 
@@ -26,7 +27,7 @@ export type AppSelectOption = {
   disabled?: boolean;
   /** ISO 3166-1 alpha-2 on the flag sprite. */
   flag?: string;
-  /** Fallback Icon.vue name when there is no flag (e.g. auto-detect). */
+  /** Fallback AppIcon name when there is no flag (e.g. auto-detect). */
   icon?: string;
   /** Preview the label with this CSS font-family (e.g. system font picker). */
   labelFontFamily?: string;
@@ -77,7 +78,7 @@ const emit = defineEmits<{
 
 const open = ref(false);
 const filterQuery = ref("");
-const filterInputRef = useTemplateRef<HTMLInputElement>("filterInputRef");
+const filterInputRef = useTemplateRef<InstanceType<typeof AppInput>>("filterInputRef");
 const triggerRef = useTemplateRef<HTMLButtonElement>("triggerRef");
 const panelRef = useTemplateRef<HTMLElement>("panelRef");
 const scrollRef = useTemplateRef<HTMLElement>("scrollRef");
@@ -232,7 +233,7 @@ watch(open, async (v) => {
     filterInputRef.value?.focus();
   }
   const selectedEl = panelRef.value?.querySelector<HTMLElement>(
-    ".app-custom-select-option.on",
+    ".app-select-option.on",
   );
   // Center so long lists (e.g. fonts) land on the current value, not only "nearest".
   selectedEl?.scrollIntoView({ block: "center" });
@@ -277,30 +278,30 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-custom-select">
+  <div class="app-select">
     <button
       ref="triggerRef"
       type="button"
-      class="app-custom-select-trigger"
+      class="app-select-trigger"
       :aria-expanded="open"
       aria-haspopup="listbox"
       :aria-label="ariaLabel"
       @click.stop="toggle"
     >
       <span v-if="displayFlag" class="lang-flag" :data-cc="displayFlag" aria-hidden="true" />
-      <Icon v-else-if="displayIcon" :name="displayIcon" class="app-custom-select-lead-icon" />
+      <AppIcon v-else-if="displayIcon" :name="displayIcon" class="app-select-lead-icon" />
       <span
-        class="app-custom-select-label"
+        class="app-select-label"
         :style="displayLabelFont ? { fontFamily: `'${displayLabelFont}', sans-serif` } : undefined"
         >{{ displayLabel }}</span
       >
-      <Icon name="foldChevron" class="app-custom-select-chevron" />
+      <AppIcon name="foldChevron" class="app-select-chevron" />
     </button>
     <Teleport to="body">
       <div
         v-if="open"
         ref="panelRef"
-        class="app-custom-select-panel"
+        class="app-select-panel"
         role="listbox"
         :style="{
           left: `${posLeft}px`,
@@ -311,21 +312,21 @@ onBeforeUnmount(() => {
       >
         <div
           v-if="loading"
-          class="app-custom-select-loading"
+          class="app-select-loading"
           role="status"
           aria-live="polite"
         >
           <LoadingDotsBounce :ellipsis="false" :size="28" />
         </div>
         <template v-else>
-          <div v-if="filterable" class="app-custom-select-header">
-            <input
+          <div v-if="filterable" class="app-select-header">
+            <AppInput
               ref="filterInputRef"
               v-model="filterQuery"
-              class="app-custom-select-filter"
+              class="app-select-filter"
               type="search"
               autocomplete="off"
-              spellcheck="false"
+              :spellcheck="false"
               :placeholder="filterPlaceholder"
               :aria-label="filterPlaceholder"
               @keydown.stop
@@ -333,7 +334,7 @@ onBeforeUnmount(() => {
           </div>
           <div
             ref="scrollRef"
-            class="app-custom-select-scroll"
+            class="app-select-scroll"
             :class="{ 'has-y-scroll': hasYScroll }"
             :style="{ maxHeight: `${scrollMaxHeight}px` }"
           >
@@ -342,10 +343,10 @@ onBeforeUnmount(() => {
               :key="opt.id"
               type="button"
               role="option"
-              class="app-custom-select-option"
+              class="app-select-option"
               :class="{
                 on: opt.id === modelValue,
-                'app-custom-select-option--stacked': !!(
+                'app-select-option--stacked': !!(
                   opt.tags?.length || opt.description?.trim()
                 ),
               }"
@@ -356,16 +357,16 @@ onBeforeUnmount(() => {
               <AppSelectOptionRow :option="opt" />
             </button>
           </div>
-          <div v-if="toggleOptions.length" class="app-custom-select-footer">
-            <div class="app-custom-select-sep" aria-hidden="true" />
+          <div v-if="toggleOptions.length" class="app-select-footer">
+            <div class="app-select-sep" aria-hidden="true" />
             <button
               v-for="opt in toggleOptions"
               :key="opt.id"
               type="button"
-              class="app-custom-select-option"
+              class="app-select-option"
               :class="{
                 on: !!opt.on,
-                'app-custom-select-option--stacked': !!(
+                'app-select-option--stacked': !!(
                   opt.tags?.length || opt.description?.trim()
                 ),
               }"
@@ -382,14 +383,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.app-custom-select {
+.app-select {
   box-sizing: border-box;
   display: block;
   width: 100%;
   min-width: 0;
 }
 
-.app-custom-select-trigger {
+.app-select-trigger {
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -411,22 +412,22 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.app-custom-select-trigger:hover:not(:disabled) {
+.app-select-trigger:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--field);
 }
 
-.app-custom-select-trigger:focus,
-.app-custom-select-trigger:focus-visible,
-.app-custom-select-trigger[aria-expanded="true"] {
+.app-select-trigger:focus,
+.app-select-trigger:focus-visible,
+.app-select-trigger[aria-expanded="true"] {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--field);
   outline: none;
 }
 
-.app-custom-select-lead-icon {
+.app-select-lead-icon {
   --icon-size: 20px;
   flex: none;
   width: 20px;
@@ -434,7 +435,7 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
-.app-custom-select-label {
+.app-select-label {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -444,7 +445,7 @@ onBeforeUnmount(() => {
 }
 
 /* Fold chevron points down; rotate 180° when open. */
-.app-custom-select-chevron {
+.app-select-chevron {
   --icon-size: 10px;
   flex-shrink: 0;
   width: 10px;
@@ -454,22 +455,22 @@ onBeforeUnmount(() => {
   transition: transform 0.22s ease;
 }
 
-.app-custom-select-trigger[aria-expanded="true"] .app-custom-select-chevron {
+.app-select-trigger[aria-expanded="true"] .app-select-chevron {
   transform: rotate(180deg);
   color: currentColor;
 }
 
-.app-custom-select-chevron :deep(svg) {
+.app-select-chevron :deep(svg) {
   width: 10px;
   height: 10px;
   display: block;
 }
 
-.app-custom-select-chevron :deep(svg path) {
+.app-select-chevron :deep(svg path) {
   fill: currentColor;
 }
 
-.app-custom-select-panel {
+.app-select-panel {
   position: fixed;
   z-index: var(--z-popover);
   box-sizing: border-box;
@@ -484,7 +485,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--menu-shadow, 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent));
 }
 
-.app-custom-select-loading {
+.app-select-loading {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -496,12 +497,12 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
-.app-custom-select-header {
+.app-select-header {
   flex: none;
   padding: 2px 2px 6px;
 }
 
-.app-custom-select-filter {
+.app-select-filter {
   box-sizing: border-box;
   display: block;
   width: 100%;
@@ -517,13 +518,13 @@ onBeforeUnmount(() => {
   line-height: 1.2;
 }
 
-.app-custom-select-filter:focus,
-.app-custom-select-filter:focus-visible {
+.app-select-filter:focus,
+.app-select-filter:focus-visible {
   border-color: var(--accent);
   outline: none;
 }
 
-.app-custom-select-scroll {
+.app-select-scroll {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -534,24 +535,24 @@ onBeforeUnmount(() => {
 }
 
 /* Match panel padding (4px): keep option fills clear of the scrollbar track. */
-.app-custom-select-scroll.has-y-scroll {
+.app-select-scroll.has-y-scroll {
   padding-right: 4px;
 }
 
-.app-custom-select-footer {
+.app-select-footer {
   display: flex;
   flex-direction: column;
   gap: 4px;
   flex: none;
 }
 
-.app-custom-select-sep {
+.app-select-sep {
   height: 1px;
   margin: 4px 6px;
   background: var(--line);
 }
 
-.app-custom-select-option {
+.app-select-option {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
@@ -573,44 +574,44 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.app-custom-select-option--stacked {
+.app-select-option--stacked {
   gap: 6px;
   padding: 8px 10px;
   height: auto;
   min-height: 40px;
 }
 
-.app-custom-select-option.on :deep(.app-select-option-row-desc) {
+.app-select-option.on :deep(.app-select-option-row-desc) {
   color: color-mix(in srgb, var(--list-item-fg-active) 72%, transparent);
 }
 
-.app-custom-select-option:disabled {
+.app-select-option:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
 /* Hover ≠ selected; selected keeps active bg while hovered. */
-.app-custom-select-option:hover:not(:disabled, .on),
-.app-custom-select-option:focus-visible:not(.on) {
+.app-select-option:hover:not(:disabled, .on),
+.app-select-option:focus-visible:not(.on) {
   border: none;
   background: var(--list-item-bg-hover);
   color: var(--ink);
 }
 
-.app-custom-select-option:disabled:hover,
-.app-custom-select-option:disabled:focus-visible {
+.app-select-option:disabled:hover,
+.app-select-option:disabled:focus-visible {
   border: none;
   background: transparent;
   color: var(--ink);
 }
 
-.app-custom-select-option.on {
+.app-select-option.on {
   border: none;
   background: var(--list-item-bg-active);
   color: var(--list-item-fg-active);
 }
 
-.app-custom-select-option.on:hover:not(:disabled) {
+.app-select-option.on:hover:not(:disabled) {
   border: none;
   background: var(--list-item-bg-active);
   color: var(--list-item-fg-active);

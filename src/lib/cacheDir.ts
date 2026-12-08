@@ -22,6 +22,12 @@ export async function getReaderStorePath(): Promise<string> {
   return invoke<string>("get_reader_store_path");
 }
 
+/** Absolute path to history.json inside the data root. */
+export async function getHistoryStorePath(): Promise<string> {
+  if (!inTauri()) return "history.json";
+  return invoke<string>("get_history_store_path");
+}
+
 /** Empty path clears custom and returns to default. */
 export async function setCacheDir(path: string): Promise<string> {
   if (!inTauri()) return path;

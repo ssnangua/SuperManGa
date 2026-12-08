@@ -101,6 +101,35 @@ export type TranslationSettings = {
   textStrokeAutoScale: boolean;
 };
 
+/**
+ * Per-window translation prefs — `reader.translation`
+ * (session picks + overlay text style).
+ * Credentials / service / detector toggles stay in shared `settings.translation`.
+ */
+export const TRANSLATION_SESSION_KEYS = [
+  "provider",
+  "sourceLang",
+  "targetLang",
+  "ocrEngine",
+  "textDetector",
+  "textFontSize",
+  "textAutoFontSize",
+  "textFontFamily",
+  "textDirection",
+  "textLineSpacing",
+  "textAlign",
+  "textColor",
+  "textAutoColor",
+  "textStrokeEnabled",
+  "textStrokeWidth",
+  "textStrokeAutoScale",
+] as const;
+
+export type TranslationSessionKey = (typeof TRANSLATION_SESSION_KEYS)[number];
+export type TranslationSessionPrefs = Pick<TranslationSettings, TranslationSessionKey>;
+/** Shared translation bag on disk (no session picks). */
+export type SharedTranslationSettings = Omit<TranslationSettings, TranslationSessionKey>;
+
 export const TRANSLATION_SECRET_FIELD_KEYS = [
   "deeplApiKey",
   "aiApiKey",

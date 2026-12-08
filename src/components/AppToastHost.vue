@@ -7,8 +7,10 @@ import { maskModalOpen, maskModalToastZIndex } from "../lib/maskModal";
 import {
   chromeOverlay,
   opening,
+  openingStatusText,
 } from "../reader";
-import Icon from "./Icon.vue";
+import AppButton from "./AppButton.vue";
+import AppIcon from "./AppIcon.vue";
 import LoadingDotsBounce from "./LoadingDotsBounce.vue";
 
 const { t } = useI18n();
@@ -20,7 +22,8 @@ const toastHostStyle = computed(() =>
 /** File open only — extract progress lives on the seek bar (warning segments). */
 const centerStatus = computed(() => {
   if (opening.value) {
-    return { key: "opening", text: t("opening"), loading: true };
+    const text = openingStatusText.value || t("opening");
+    return { key: openingStatusText.value ? "password-book" : "opening", text, loading: true };
   }
   return null;
 });
@@ -83,20 +86,16 @@ function iconName(kind: AppToastKind): string {
             :role="item.kind === 'error' ? 'alert' : 'status'"
           >
             <span v-if="iconName(item.kind)" class="app-toast-icon" aria-hidden="true">
-              <Icon :name="iconName(item.kind)" />
+              <AppIcon :name="iconName(item.kind)" />
             </span>
             <span class="app-toast-msg">{{ item.message }}</span>
-            <button
+            <AppButton
               v-if="item.showClose"
-              type="button"
               class="app-toast-close"
+              icon="close"
               :aria-label="t('close')"
               @click.stop="dismissAppToast(item.id)"
-            >
-              <span class="app-toast-close-icon" aria-hidden="true">
-                <Icon name="close" />
-              </span>
-            </button>
+            />
           </div>
         </TransitionGroup>
       </div>
@@ -184,7 +183,7 @@ function iconName(kind: AppToastKind): string {
   color: inherit;
 }
 
-.app-toast-icon :deep(.asset-icon),
+.app-toast-icon :deep(.app-icon),
 .app-toast-icon :deep(svg) {
   width: 20px;
   height: 20px;
@@ -207,7 +206,7 @@ function iconName(kind: AppToastKind): string {
   flex: 1 1 auto;
 }
 
-.app-toast-close {
+.app-toast-close.app-button--icon {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -224,24 +223,16 @@ function iconName(kind: AppToastKind): string {
   cursor: pointer;
 }
 
-.app-toast-close:hover,
-.app-toast-close:focus-visible {
+.app-toast-close.app-button--icon:hover:not(:disabled),
+.app-toast-close.app-button--icon:focus-visible {
   border: none;
   background: transparent;
   color: var(--ink);
 }
 
 /* 12px glyph inside 28px hit target (not global --icon-size 16px). */
-.app-toast-close-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 12px;
-  height: 12px;
-}
-
-.app-toast-close-icon :deep(.asset-icon),
-.app-toast-close-icon :deep(svg) {
+.app-toast-close.app-button--icon :deep(.app-icon),
+.app-toast-close.app-button--icon :deep(.app-icon svg) {
   width: 12px;
   height: 12px;
   display: block;

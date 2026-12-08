@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
+import AppInput from "./AppInput.vue";
+
 const modelValue = defineModel<string>({ default: "#000000" });
 
 type Hsv = { h: number; s: number; v: number };
@@ -247,11 +249,11 @@ const thumbStyle = computed(() => ({
       aria-label="HEX"
       @click="togglePicker"
     />
-    <input
+    <AppInput
       v-model="draft"
       class="hex-color-text"
       type="text"
-      spellcheck="false"
+      :spellcheck="false"
       maxlength="7"
       aria-label="HEX"
       @change="commitDraft"
@@ -287,11 +289,11 @@ const thumbStyle = computed(() => ({
           aria-label="H"
           @input="onHueInput"
         />
-        <input
+        <AppInput
           v-model="draft"
           class="hex-picker-hex"
           type="text"
-          spellcheck="false"
+          :spellcheck="false"
           maxlength="7"
           aria-label="HEX"
           @change="commitDraft"
@@ -302,15 +304,15 @@ const thumbStyle = computed(() => ({
   </div>
 </template>
 
-<style>
-/* Joined swatch + hex input (mirror of .input-button-group, swatch on the left). */
+<style scoped>
+/* Joined swatch + hex input (local mirror of AppInput prepend join). */
 .hex-color-field {
   display: inline-flex;
   align-items: stretch;
   flex: none;
 }
 
-.app-modal-panel.settings-dialog .hex-color-text {
+.hex-color-field :deep(.hex-color-text) {
   width: 96px;
   font-variant-numeric: tabular-nums;
   text-transform: uppercase;
@@ -320,12 +322,12 @@ const thumbStyle = computed(() => ({
   border-bottom-left-radius: 0;
 }
 
-.app-modal-panel.settings-dialog .hex-color-text:focus,
-.app-modal-panel.settings-dialog .hex-color-text:focus-visible {
+.hex-color-field :deep(.hex-color-text:focus),
+.hex-color-field :deep(.hex-color-text:focus-visible) {
   z-index: 1;
 }
 
-.app-modal-panel button.hex-color-swatch {
+.hex-color-swatch {
   position: relative;
   z-index: 0;
   display: block;
@@ -346,16 +348,16 @@ const thumbStyle = computed(() => ({
   cursor: pointer;
 }
 
-.app-modal-panel button.hex-color-swatch:hover:not(:disabled) {
+.hex-color-swatch:hover:not(:disabled) {
   color: inherit;
   border-color: var(--accent);
   z-index: 1;
 }
 
-.hex-color-field:has(.hex-color-text:focus) button.hex-color-swatch,
-.hex-color-field:has(.hex-color-text:focus-visible) button.hex-color-swatch,
-.hex-color-field:has(.hex-color-text:focus) button.hex-color-swatch:hover:not(:disabled),
-.hex-color-field:has(.hex-color-text:focus-visible) button.hex-color-swatch:hover:not(:disabled) {
+.hex-color-field:has(:deep(.hex-color-text:focus)) .hex-color-swatch,
+.hex-color-field:has(:deep(.hex-color-text:focus-visible)) .hex-color-swatch,
+.hex-color-field:has(:deep(.hex-color-text:focus)) .hex-color-swatch:hover:not(:disabled),
+.hex-color-field:has(:deep(.hex-color-text:focus-visible)) .hex-color-swatch:hover:not(:disabled) {
   border-right-color: transparent;
 }
 
@@ -426,7 +428,7 @@ const thumbStyle = computed(() => ({
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
 
-.hex-picker-hex {
+.hex-picker :deep(.hex-picker-hex) {
   width: 100%;
   box-sizing: border-box;
   font-variant-numeric: tabular-nums;

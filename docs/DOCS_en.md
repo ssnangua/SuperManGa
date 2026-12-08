@@ -257,7 +257,7 @@ SuperManGa/
 │   ├── App.vue
 │   ├── reader.ts             # Reading state, open comic, settings, shortcuts
 │   ├── i18n.ts               # Five UI locales
-│   ├── components/           # Reader UI, settings, OCR/neural asset dialogs, …
+│   ├── components/           # Reader UI, settings, OCR/neural dialogs; shared App* controls, …
 │   ├── composables/
 │   ├── assets/
 │   └── lib/
@@ -390,7 +390,7 @@ sequenceDiagram
 |---|---|
 | `scroll` | Continuous vertical webtoon; mount images near the viewport; Up/Down scroll by configured step |
 | `single` | One page at a time |
-| `double` | Two-page spread; optional isolated cover; LTR / RTL; fit width / height / page |
+| `double` | Two-page spread; LTR / RTL; fit width / height / page. **Show cover alone** (`isolateCover`) lives under the bottom reading-mode menu → Double submenu (turning it on also switches to double if needed); it is no longer under Tools |
 
 Chapter detection (frontend [`src/lib/chapters.ts`](../src/lib/chapters.ts)):
 
@@ -530,7 +530,8 @@ Custom path is recorded in `data-root.json` under the fixed OS app-data director
 └── secrets/             # Translation API key file fallback (app-bound)
 
 SuperManGaData/
-├── reader.json          # Settings / window state (plugin-store)
+├── reader.json          # settings / reader / convert / window (plugin-store)
+├── history.json         # recent-open list (high churn; separate from prefs)
 ├── pdfium/              # Runtime-downloaded pdfium (if not bundled)
 ├── data/                # Runtime / upscale / detector / OCR packs + manifest.json
 ├── comic-cache/         # Archive extract, ebook extract, PDF rasterize
@@ -539,7 +540,9 @@ SuperManGaData/
 └── convert-tmp/         # Batch convert scratch
 ```
 
-`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` holds the live settings object.
+`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` merges one live reactive bag, while disk is strict `settings` (`AppSettings`) + `reader` (`ReaderPrefs`). Only shared changes broadcast `settingsChanged`; peers merge `settings` only. `reader.translation` holds provider / OCR / detector / langs and overlay text style; `settings.translation` holds secrets and service config. Settings → General can enable the shared password book (`settings.passwordBook` / `passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all.
+
+Shared UI primitives (`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon`, …) follow an Element-like API: `AppButton` supports `type` / `plain` / `text` / `link`, `typeOnHover` (default chrome until hover applies type), and `underline`. Destructive clears typically use `plain` + `type="warning"` + `typeOnHover`. `AppIcon` sizes via CSS `--icon-size` (parents may override; the `size` prop only sets the variable when passed); raw SVGs go through `normalizeSvg` (strip xml / fixed width-height). Focus accent on buttons is `:focus-visible` only (no leftover ring after mouse click).
 
 ---
 
@@ -579,8 +582,10 @@ Independent of the reader session: Tools → Batch Convert to .cbz opens a **sep
 
 - Dropped files convert serially to a sibling `.cbz` (skip if already CBZ; plain ZIP rename/copy; encrypted ZIP / RAR / CBR / 7z / PDF / ebooks extract then pack, **preserving archive folder structure**).
 - Packing uses **Store** by default (images are already compressed; avoids a useless Deflate pass).
-- Footer: “Rasterize PDF”, recycle-bin delete of the source, “Encrypt .cbz” (AES-256, off by default; password field only when on). Options persist under the `convert` key in `reader.json`.
-- Encrypted sources pause the queue for a password prompt; progress via `convert-progress` (UI shows percent).
+- Queue rows are flex: the name takes remaining width and may wrap; the status column shrinks to its label/icon (not a fixed percentage).
+- Footer: Settings, always-on-top (`alwaysOnTop`, on by default), and Clear (`clean` icon, warning on hover). Convert options live in the settings modal: enable password book (shared list with the reader; separate enable, on by default; manage via password-book dialog), rasterize PDF, encrypt .cbz (AES-256, off by default; password field only when on), recycle-bin delete of the source. Options persist under the `convert` key in `reader.json`.
+- Encrypted sources try the password book first (status text on that row), then pause the queue for a password prompt (optional add-to-book); progress via `convert-progress` (UI shows percent).
+- The log window (`log.html` / `LogApp.vue`) Clear control likewise uses the `clean` icon with warning-on-hover.
 
 ---
 

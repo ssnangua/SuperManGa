@@ -22,7 +22,8 @@ import {
   shortcutsOpen,
 } from "../reader";
 import AppModal from "./AppModal.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
+import AppButton from "./AppButton.vue";
 
 const { t } = useI18n();
 const mac = isMacDesktop();
@@ -181,7 +182,7 @@ onBeforeUnmount(() => {
               @keydown.space.prevent="startEdit(action.id)"
             >
               <td class="shortcut-icon" :class="{ 'rotate-ccw': action.id === 'rotateCcw' }">
-                <Icon v-if="action.icon" :name="action.icon" />
+                <AppIcon v-if="action.icon" :name="action.icon" />
               </td>
               <td class="shortcut-desc">{{ t(action.labelKey) }}</td>
               <td class="shortcut-keys">
@@ -194,7 +195,7 @@ onBeforeUnmount(() => {
             </tr>
             <tr v-for="row in fixedRows" :key="row.id" class="fixed">
               <td class="shortcut-icon">
-                <Icon v-if="row.icon" :name="row.icon" />
+                <AppIcon v-if="row.icon" :name="row.icon" />
               </td>
               <td class="shortcut-desc">{{ row.label() }}</td>
               <td class="shortcut-keys">
@@ -212,8 +213,8 @@ onBeforeUnmount(() => {
 
     <template #footer>
       <div class="shortcut-footer">
-        <button type="button" class="ghost" @click="resetAll">{{ t('shortcutReset') }}</button>
-        <button type="button" class="ghost" @click="close">{{ t('close') }}</button>
+        <AppButton plain @click="resetAll">{{ t('shortcutReset') }}</AppButton>
+        <AppButton plain @click="close">{{ t('close') }}</AppButton>
       </div>
     </template>
   </AppModal>
@@ -238,34 +239,7 @@ onBeforeUnmount(() => {
   </AppModal>
 </template>
 
-<style>
-.app-modal-panel.shortcuts-dialog {
-  overflow: hidden;
-}
-
-.app-modal-panel.shortcuts-dialog .app-modal-body {
-  gap: 0;
-}
-
-.app-modal-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.app-modal-actions.end {
-  justify-content: flex-end;
-}
-
-.app-modal-actions-end {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
-
+<style scoped>
 .shortcut-table-block {
   flex: 0 1 auto;
   min-height: 0;
@@ -339,7 +313,7 @@ onBeforeUnmount(() => {
   vertical-align: middle;
 }
 
-.shortcut-icon.rotate-ccw .asset-icon {
+.shortcut-icon.rotate-ccw :deep(.app-icon) {
   transform: scaleX(-1);
 }
 
@@ -477,5 +451,15 @@ onBeforeUnmount(() => {
   margin: 0;
   color: #c44;
   font-size: 12px;
+}
+</style>
+
+<style>
+.app-modal-panel.shortcuts-dialog {
+  overflow: hidden;
+}
+
+.app-modal-panel.shortcuts-dialog .app-modal-body {
+  gap: 0;
 }
 </style>

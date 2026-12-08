@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 
 export type AppPullFlashDoneArg = boolean | "abort";
 export type AppPullFlashDone = (result: AppPullFlashDoneArg) => void;
@@ -94,7 +94,7 @@ defineExpose({
     :aria-label="ariaLabel ?? label"
     @click="onClick"
   >
-    <Icon
+    <AppIcon
       :name="iconName"
       class="app-pull-flash-icon"
       :class="{ spinning: phase === 'loading' || busy }"

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import first from "../assets/nav_first.svg?raw";
 import prev from "../assets/nav_prev.svg?raw";
 import next from "../assets/nav_next.svg?raw";
@@ -44,6 +44,7 @@ import loadingDotsRotate from "../assets/loading_dots_rotate.svg?raw";
 import download from "../assets/download.svg?raw";
 import remove from "../assets/remove.svg?raw";
 import clear from "../assets/clear.svg?raw";
+import clean from "../assets/clean.svg?raw";
 import add from "../assets/add.svg?raw";
 import regexp from "../assets/regexp.svg?raw";
 import edit from "../assets/edit.svg?raw";
@@ -71,7 +72,9 @@ import tools from "../assets/tools.svg?raw";
 import newWindow from "../assets/new_window.svg?raw";
 import convert from "../assets/convert.svg?raw";
 
-function clean(source: string) {
+import { computed } from "vue";
+
+function normalizeSvg(source: string) {
   return source
     .replace(/<\?xml[\s\S]*?\?>/gi, "")
     .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
@@ -79,85 +82,110 @@ function clean(source: string) {
 }
 
 const assets: Record<string, string> = {
-  first: clean(first),
-  prev: clean(prev),
-  next: clean(next),
-  last: clean(last),
-  play: clean(play),
-  pause: clean(pause),
-  bookmark: clean(bookmark),
-  bookmarkOn: clean(bookmarkOn),
-  panelOn: clean(panelOn),
-  full: clean(full),
-  exit: clean(exit),
-  thumb: clean(thumb),
-  modeScroll: clean(modeScroll),
-  modeSingle: clean(modeSingle),
-  modeDouble: clean(modeDouble),
-  splitDouble: clean(splitDouble),
-  dirLtr: clean(dirLtr),
-  dirRtl: clean(dirRtl),
-  fitCover: clean(fitCover),
-  fitContain: clean(fitContain),
-  fitOriginal: clean(fitOriginal),
-  fitFixedWidth: clean(fitFixedWidth),
-  fitOriginalScale: clean(fitOriginalScale),
-  zoomIn: clean(zoomIn),
-  zoomOut: clean(zoomOut),
-  close: clean(close),
-  language: clean(language),
-  expand: clean(expand),
-  themeDark: clean(themeDark),
-  themeLight: clean(themeLight),
-  minimalist: clean(minimalist),
-  minimalistExit: clean(minimalistExit),
-  image: clean(image),
-  menu: clean(menu),
-  setting: clean(setting),
-  devtools: clean(devtools),
-  checked: clean(checked),
-  palette: clean(palette),
-  translate: clean(translate),
-  enhance: clean(enhance),
-  loadingDots: clean(loadingDots),
-  loadingDotsRotate: clean(loadingDotsRotate),
-  download: clean(download),
-  remove: clean(remove),
-  clear: clean(clear),
-  add: clean(add),
-  regexp: clean(regexp),
-  edit: clean(edit),
-  move: clean(move),
-  folderOpen: clean(folderOpen),
-  rotate: clean(rotate),
-  keyboard: clean(keyboard),
-  open: clean(open),
-  save: clean(save),
-  info: clean(info),
-  help: clean(help),
-  copy: clean(copy),
-  eyeOpen: clean(eyeOpen),
-  eyeClose: clean(eyeClose),
-  success: clean(success),
-  fail: clean(fail),
-  warning: clean(warning),
-  unknow: clean(unknow),
-  refresh: clean(refresh),
-  github: clean(github),
-  foldChevron: clean(foldChevron),
-  terminal: clean(terminal),
-  lens: clean(lens),
-  tools: clean(tools),
-  newWindow: clean(newWindow),
-  convert: clean(convert),
+  first: normalizeSvg(first),
+  prev: normalizeSvg(prev),
+  next: normalizeSvg(next),
+  last: normalizeSvg(last),
+  play: normalizeSvg(play),
+  pause: normalizeSvg(pause),
+  bookmark: normalizeSvg(bookmark),
+  bookmarkOn: normalizeSvg(bookmarkOn),
+  panelOn: normalizeSvg(panelOn),
+  full: normalizeSvg(full),
+  exit: normalizeSvg(exit),
+  thumb: normalizeSvg(thumb),
+  modeScroll: normalizeSvg(modeScroll),
+  modeSingle: normalizeSvg(modeSingle),
+  modeDouble: normalizeSvg(modeDouble),
+  splitDouble: normalizeSvg(splitDouble),
+  dirLtr: normalizeSvg(dirLtr),
+  dirRtl: normalizeSvg(dirRtl),
+  fitCover: normalizeSvg(fitCover),
+  fitContain: normalizeSvg(fitContain),
+  fitOriginal: normalizeSvg(fitOriginal),
+  fitFixedWidth: normalizeSvg(fitFixedWidth),
+  fitOriginalScale: normalizeSvg(fitOriginalScale),
+  zoomIn: normalizeSvg(zoomIn),
+  zoomOut: normalizeSvg(zoomOut),
+  close: normalizeSvg(close),
+  language: normalizeSvg(language),
+  expand: normalizeSvg(expand),
+  themeDark: normalizeSvg(themeDark),
+  themeLight: normalizeSvg(themeLight),
+  minimalist: normalizeSvg(minimalist),
+  minimalistExit: normalizeSvg(minimalistExit),
+  image: normalizeSvg(image),
+  menu: normalizeSvg(menu),
+  setting: normalizeSvg(setting),
+  devtools: normalizeSvg(devtools),
+  checked: normalizeSvg(checked),
+  palette: normalizeSvg(palette),
+  translate: normalizeSvg(translate),
+  enhance: normalizeSvg(enhance),
+  loadingDots: normalizeSvg(loadingDots),
+  loadingDotsRotate: normalizeSvg(loadingDotsRotate),
+  download: normalizeSvg(download),
+  remove: normalizeSvg(remove),
+  clear: normalizeSvg(clear),
+  clean: normalizeSvg(clean),
+  add: normalizeSvg(add),
+  regexp: normalizeSvg(regexp),
+  edit: normalizeSvg(edit),
+  move: normalizeSvg(move),
+  folderOpen: normalizeSvg(folderOpen),
+  rotate: normalizeSvg(rotate),
+  keyboard: normalizeSvg(keyboard),
+  open: normalizeSvg(open),
+  save: normalizeSvg(save),
+  info: normalizeSvg(info),
+  help: normalizeSvg(help),
+  copy: normalizeSvg(copy),
+  eyeOpen: normalizeSvg(eyeOpen),
+  eyeClose: normalizeSvg(eyeClose),
+  success: normalizeSvg(success),
+  fail: normalizeSvg(fail),
+  warning: normalizeSvg(warning),
+  unknow: normalizeSvg(unknow),
+  refresh: normalizeSvg(refresh),
+  github: normalizeSvg(github),
+  foldChevron: normalizeSvg(foldChevron),
+  terminal: normalizeSvg(terminal),
+  lens: normalizeSvg(lens),
+  tools: normalizeSvg(tools),
+  newWindow: normalizeSvg(newWindow),
+  convert: normalizeSvg(convert),
 };
 
-defineProps<{ name: string }>();
+const props = withDefaults(
+  defineProps<{
+    name: string;
+    /** CSS length; defaults to --icon-size. Pass `sm` for --icon-size-sm. */
+    size?: string;
+  }>(),
+  { size: "" },
+);
+
+/** Only set when size prop is given so parents can override --icon-size in CSS. */
+const iconStyle = computed(() => {
+  if (!props.size) return undefined;
+  const value = props.size === "sm" ? "var(--icon-size-sm)" : props.size;
+  return { "--icon-size": value } as Record<string, string>;
+});
 </script>
 
 <template>
-  <span v-if="assets[name]" class="asset-icon" v-html="assets[name]" />
-  <span v-else class="asset-icon" aria-hidden="true">
+  <span
+    v-if="assets[name]"
+    class="app-icon"
+    :style="iconStyle"
+    v-html="assets[name]"
+  />
+  <span
+    v-else
+    class="app-icon"
+    aria-hidden="true"
+    :style="iconStyle"
+  >
     <svg viewBox="0 0 24 24">
       <path v-if="name === 'minus'" class="stroke" d="M5 12h14" />
       <path v-else-if="name === 'plus'" class="stroke" d="M12 5v14M5 12h14" />
@@ -165,3 +193,31 @@ defineProps<{ name: string }>();
     </svg>
   </span>
 </template>
+
+<style scoped>
+.app-icon {
+  display: block;
+  flex: none;
+  width: var(--icon-size, 16px);
+  height: var(--icon-size, 16px);
+}
+
+.app-icon :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.app-icon :deep(svg),
+.app-icon :deep(svg) :is(path, rect, circle, polygon) {
+  fill: currentColor;
+  stroke: none;
+}
+
+.app-icon :deep(svg) .stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+</style>

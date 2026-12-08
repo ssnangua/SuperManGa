@@ -957,7 +957,7 @@ watch(upscaledSrc, () => {
   </div>
 </template>
 
-<style>
+<style scoped>
 .scroll-view img,
 .page-stage img,
 .scroll-view .page-bitmap,

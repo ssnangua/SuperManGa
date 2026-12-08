@@ -336,7 +336,7 @@ watch(pageIndex, () => {
   </div>
 </template>
 
-<style>
+<style scoped>
 .thumbs {
   flex: 1 1 auto;
   min-width: 0;

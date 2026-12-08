@@ -259,7 +259,7 @@ pub fn create_host_window(app: &AppHandle, spec: &ToolSpec, req: &ToolRequest) -
     // Accept wake signals before the webview finishes loading.
     wake::start_listener(app.clone(), *spec);
 
-    let window = WebviewWindowBuilder::new(app, spec.window_label, WebviewUrl::App(spec.html.into()))
+    let mut builder = WebviewWindowBuilder::new(app, spec.window_label, WebviewUrl::App(spec.html.into()))
         .title(title)
         .inner_size(spec.width, spec.height)
         .min_inner_size(spec.min_width, spec.min_height)
@@ -267,9 +267,12 @@ pub fn create_host_window(app: &AppHandle, spec: &ToolSpec, req: &ToolRequest) -
         .decorations(true)
         .focused(true)
         .visible(true)
-        .theme(Some(theme))
-        .build()
-        .map_err(|err| err.to_string())?;
+        .theme(Some(theme));
+    // Convert defaults to always-on-top; the UI can turn it off and persist the choice.
+    if spec.id == CONVERT.id {
+        builder = builder.always_on_top(true);
+    }
+    let window = builder.build().map_err(|err| err.to_string())?;
     #[cfg(windows)]
     crate::window_state::apply_native_window_icons(&window);
 

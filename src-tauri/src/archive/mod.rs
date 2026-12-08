@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use cache::CacheBackend;
 use cbz::ZipBook;
@@ -747,4 +747,187 @@ pub fn start_measure(app: AppHandle, session_id: u64) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TryArchivePasswordsResult {
+    /// `Some` when a password book entry works; `None` when the file is not encrypted.
+    pub password: Option<String>,
+}
+
+/// Try passwords in order without opening a comic. Entries are used as-is (no trim).
+/// Emits `password-book-progress` with `{ current, total }` (`current` is 1-based).
+pub fn try_passwords(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+    locale: &str,
+) -> Result<TryArchivePasswordsResult, String> {
+    if !path.exists() {
+        return Err(tr(locale, "找不到该路径", "Path not found"));
+    }
+    if path.is_dir() {
+        return Ok(TryArchivePasswordsResult { password: None });
+    }
+    let ext = names::extension_of(path);
+    if names::is_image_ext(&ext) {
+        return Ok(TryArchivePasswordsResult { password: None });
+    }
+    let kind = sniff_archive_kind(path);
+    match ext.as_str() {
+        "zip" | "cbz" => match kind {
+            ArchiveKind::Rar => try_rar_passwords(app, path, passwords),
+            ArchiveKind::SevenZ => try_7z_passwords(app, path, passwords),
+            _ => try_zip_passwords(app, path, passwords),
+        },
+        "rar" | "cbr" => match kind {
+            ArchiveKind::Zip => try_zip_passwords(app, path, passwords),
+            ArchiveKind::SevenZ => try_7z_passwords(app, path, passwords),
+            _ => try_rar_passwords(app, path, passwords),
+        },
+        "7z" => match kind {
+            ArchiveKind::Zip => try_zip_passwords(app, path, passwords),
+            ArchiveKind::Rar => try_rar_passwords(app, path, passwords),
+            _ => try_7z_passwords(app, path, passwords),
+        },
+        "pdf" => try_pdf_passwords(app, path, passwords, locale),
+        _ => Ok(TryArchivePasswordsResult { password: None }),
+    }
+}
+
+fn emit_password_book_progress(app: &AppHandle, current: usize, total: usize) {
+    let _ = app.emit(
+        "password-book-progress",
+        serde_json::json!({ "current": current, "total": total }),
+    );
+}
+
+fn try_zip_passwords(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+) -> Result<TryArchivePasswordsResult, String> {
+    let listed = cbz::list(path)?;
+    if !listed.encrypted {
+        return Ok(TryArchivePasswordsResult { password: None });
+    }
+    let total = passwords.len();
+    for (index, password) in passwords.iter().enumerate() {
+        emit_password_book_progress(app, index + 1, total);
+        if cbz::verify_password(path, &listed.indices, password).is_ok() {
+            return Ok(TryArchivePasswordsResult {
+                password: Some(password.clone()),
+            });
+        }
+    }
+    Err(ERR_PASSWORD_REQUIRED.to_string())
+}
+
+fn try_rar_passwords(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+) -> Result<TryArchivePasswordsResult, String> {
+    match rar::list(path, None) {
+        Ok((rels, encrypted)) => {
+            if !encrypted {
+                return Ok(TryArchivePasswordsResult { password: None });
+            }
+            let total = passwords.len();
+            let first = rels.first().map(String::as_str).unwrap_or("");
+            for (index, password) in passwords.iter().enumerate() {
+                emit_password_book_progress(app, index + 1, total);
+                let bytes = password.as_bytes();
+                if rar::verify_password(path, first, Some(bytes)).is_ok() {
+                    return Ok(TryArchivePasswordsResult {
+                        password: Some(password.clone()),
+                    });
+                }
+            }
+            Err(ERR_PASSWORD_REQUIRED.to_string())
+        }
+        Err(err) if err == ERR_PASSWORD_REQUIRED => {
+            let total = passwords.len();
+            for (index, password) in passwords.iter().enumerate() {
+                emit_password_book_progress(app, index + 1, total);
+                let bytes = password.as_bytes();
+                match rar::list(path, Some(bytes)) {
+                    Ok((rels, _)) if !rels.is_empty() => {
+                        // Header decrypt succeeded; confirm content when possible.
+                        let _ = rar::verify_password(path, &rels[0], Some(bytes));
+                        return Ok(TryArchivePasswordsResult {
+                            password: Some(password.clone()),
+                        });
+                    }
+                    Ok(_) | Err(_) => {}
+                }
+            }
+            Err(ERR_PASSWORD_REQUIRED.to_string())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn try_7z_passwords(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+) -> Result<TryArchivePasswordsResult, String> {
+    match sevenz::list(path, None) {
+        Ok((_solid, encrypted, _rels, originals)) => {
+            if !encrypted {
+                return Ok(TryArchivePasswordsResult { password: None });
+            }
+            let total = passwords.len();
+            let first = originals.first().map(String::as_str).unwrap_or("");
+            for (index, password) in passwords.iter().enumerate() {
+                emit_password_book_progress(app, index + 1, total);
+                if sevenz::verify_password(path, first, Some(password)).is_ok() {
+                    return Ok(TryArchivePasswordsResult {
+                        password: Some(password.clone()),
+                    });
+                }
+            }
+            Err(ERR_PASSWORD_REQUIRED.to_string())
+        }
+        Err(err) if err == ERR_PASSWORD_REQUIRED => {
+            let total = passwords.len();
+            for (index, password) in passwords.iter().enumerate() {
+                emit_password_book_progress(app, index + 1, total);
+                match sevenz::list(path, Some(password)) {
+                    Ok((_solid, _encrypted, _rels, originals)) if !originals.is_empty() => {
+                        let _ = sevenz::verify_password(path, &originals[0], Some(password));
+                        return Ok(TryArchivePasswordsResult {
+                            password: Some(password.clone()),
+                        });
+                    }
+                    Ok(_) | Err(_) => {}
+                }
+            }
+            Err(ERR_PASSWORD_REQUIRED.to_string())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn try_pdf_passwords(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+    locale: &str,
+) -> Result<TryArchivePasswordsResult, String> {
+    if !pdf::is_encrypted(path) {
+        return Ok(TryArchivePasswordsResult { password: None });
+    }
+    let total = passwords.len();
+    for (index, password) in passwords.iter().enumerate() {
+        emit_password_book_progress(app, index + 1, total);
+        if pdf::verify_password(app, path, locale, password).is_ok() {
+            return Ok(TryArchivePasswordsResult {
+                password: Some(password.clone()),
+            });
+        }
+    }
+    Err(ERR_PASSWORD_REQUIRED.to_string())
 }

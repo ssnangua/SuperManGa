@@ -12,8 +12,9 @@ import {
   useSortableReorder,
 } from "../composables/useSortableReorder";
 import { hideAppTip, showAppTip } from "../lib/appTip";
+import AppButton from "./AppButton.vue";
 import AppModal from "./AppModal.vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 import SwitchToggle from "./SwitchToggle.vue";
 import ChapterRuleExampleTag from "./ChapterRuleExampleTag.vue";
 import ChapterRuleEditDialog, {
@@ -247,7 +248,7 @@ function moveRule(fromIndex: number, toIndex: number) {
       <p class="settings-hint">{{ t("chapterRuleFolderHint") }}</p>
       <i18n-t keypath="chapterRuleDesc" tag="p" class="settings-hint chapter-rule-desc">
         <template #move>
-          <Icon name="move" class="chapter-rule-desc-move" />
+          <AppIcon name="move" class="chapter-rule-desc-move" />
         </template>
       </i18n-t>
     </div>
@@ -306,38 +307,27 @@ function moveRule(fromIndex: number, toIndex: number) {
               </td>
               <td class="cell-actions">
                 <div class="cell-actions-inner">
-                  <button
-                    type="button"
-                    class="icon-btn"
+                  <AppButton
                     :class="SORTABLE_ROW_HANDLE_CLASS"
                     :aria-label="t('chapterRuleReorder')"
                     :disabled="localRules.length <= 1"
                     @pointerenter="showTip($event, t('chapterRuleReorder'))"
                     @pointerleave="hideAppTip"
-                  >
-                    <Icon name="move" />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
+                   icon="move" />
+                  <AppButton
                     :aria-label="t('edit')"
                     @pointerenter="showTip($event, t('edit'))"
                     @pointerleave="hideAppTip"
                     @click="openEdit(item.rule)"
-                  >
-                    <Icon name="edit" />
-                  </button>
-                  <button
+                   icon="edit" />
+                  <AppButton
                     v-if="!item.rule.builtIn"
-                    type="button"
-                    class="icon-btn danger-icon"
+                    class="danger-icon"
                     :aria-label="t('remove')"
                     @pointerenter="showTip($event, t('remove'))"
                     @pointerleave="hideAppTip"
                     @click="removeRule(item.rule)"
-                  >
-                    <Icon name="remove" />
-                  </button>
+                   icon="remove" />
                   <span
                     v-else
                     class="action-slot-spacer"
@@ -355,12 +345,12 @@ function moveRule(fromIndex: number, toIndex: number) {
 
     <template #footer>
       <div class="app-modal-actions">
-        <button class="ghost" type="button" @click="openAdd">
+        <AppButton plain @click="openAdd">
           {{ t("chapterRuleAdd") }}
-        </button>
+        </AppButton>
         <div class="app-modal-actions-end">
-          <button class="ghost" type="button" @click="close">{{ t("close") }}</button>
-          <button class="primary" type="button" @click="applyRules">{{ t("save") }}</button>
+          <AppButton plain @click="close">{{ t("close") }}</AppButton>
+          <AppButton type="primary" @click="applyRules">{{ t("save") }}</AppButton>
         </div>
       </div>
     </template>
@@ -512,13 +502,13 @@ function moveRule(fromIndex: number, toIndex: number) {
   align-items: center;
 }
 
-.cell-actions-inner .icon-btn {
+.cell-actions-inner :deep(.app-button--icon) {
   width: 32px;
   height: 32px;
 }
 
-.cell-actions-inner .icon-btn :deep(.asset-icon),
-.cell-actions-inner .icon-btn :deep(.asset-icon svg) {
+.cell-actions-inner :deep(.app-button--icon .app-icon),
+.cell-actions-inner :deep(.app-button--icon .app-icon svg) {
   width: 16px;
   height: 16px;
 }

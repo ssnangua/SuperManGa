@@ -3,9 +3,11 @@ import { useI18n } from "vue-i18n";
 import { computed, nextTick, ref, watch } from "vue";
 import { bookmarkDialog, commitBookmark, pageCount, pageIndex } from "../reader";
 import AppModal from "./AppModal.vue";
+import AppButton from "./AppButton.vue";
+import AppInput from "./AppInput.vue";
 
 const { t } = useI18n();
-const commentInput = ref<HTMLInputElement | null>(null);
+const commentInput = ref<{ focus: () => void; select: () => void } | null>(null);
 
 const open = computed({
   get: () => bookmarkDialog.open,
@@ -58,7 +60,7 @@ function onCommentKeydown(event: KeyboardEvent) {
     <div class="bookmark-form">
       <div class="form-row">
         <span>{{ t("page") }}</span>
-        <input
+        <AppInput
           v-model.number="bookmarkDialog.page"
           type="number"
           min="1"
@@ -66,35 +68,35 @@ function onCommentKeydown(event: KeyboardEvent) {
           step="1"
           :aria-label="t('page')"
           @blur="onPageBlur"
-        />
+         />
       </div>
       <div class="form-row">
         <span>{{ t("comment") }}</span>
-        <input
+        <AppInput
           ref="commentInput"
           v-model="bookmarkDialog.comment"
           type="text"
           :aria-label="t('comment')"
           @keydown="onCommentKeydown"
-        />
+         />
       </div>
     </div>
     <template #footer>
       <div class="app-modal-actions">
-        <button type="button" class="ghost" @click="useCurrentPage">
+        <AppButton plain @click="useCurrentPage">
           {{ t("bookmarkUseCurrentPage") }}
-        </button>
+        </AppButton>
         <div class="app-modal-actions-end">
-          <button type="button" class="ghost" @click="open = false">{{ t("cancel") }}</button>
-          <button type="button" class="primary" @click="commitBookmark">{{ t("ok") }}</button>
+          <AppButton plain @click="open = false">{{ t("cancel") }}</AppButton>
+          <AppButton type="primary" @click="commitBookmark">{{ t("ok") }}</AppButton>
         </div>
       </div>
     </template>
   </AppModal>
 </template>
 
-<style>
-.app-modal-panel.bookmark-dialog .bookmark-form {
+<style scoped>
+.bookmark-form {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 12px;
@@ -104,15 +106,11 @@ function onCommentKeydown(event: KeyboardEvent) {
   padding: 6px 12px;
 }
 
-.app-modal-panel.bookmark-dialog .bookmark-form .form-row {
+.bookmark-form .form-row {
   display: contents;
 }
 
-.app-modal-panel.bookmark-dialog .bookmark-form .form-row > span:first-child {
+.bookmark-form .form-row > span:first-child {
   text-align: right;
-}
-
-.app-modal-backdrop.restart-required-dialog {
-  z-index: 10001;
 }
 </style>

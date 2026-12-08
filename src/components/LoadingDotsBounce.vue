@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import Icon from "./Icon.vue";
+import AppIcon from "./AppIcon.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -27,7 +27,7 @@ const widthCss = computed(() =>
     :style="{ width: widthCss }"
     aria-hidden="true"
   >
-    <Icon name="loadingDots" />
+    <AppIcon name="loadingDots" />
   </span>
 </template>
 
@@ -53,8 +53,8 @@ const widthCss = computed(() =>
   height: auto;
 }
 
-.loading-dots-bounce :deep(.asset-icon),
-.loading-dots-bounce :deep(.asset-icon svg) {
+.loading-dots-bounce :deep(.app-icon),
+.loading-dots-bounce :deep(.app-icon svg) {
   display: block;
   width: 100%;
   height: auto;

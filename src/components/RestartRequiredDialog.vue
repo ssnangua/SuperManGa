@@ -4,6 +4,7 @@ import { computed } from "vue";
 
 import { relaunchApp, runtimeRestartOpen } from "../reader";
 import AppModal from "./AppModal.vue";
+import AppButton from "./AppButton.vue";
 
 const { t } = useI18n();
 const open = computed({
@@ -33,36 +34,30 @@ async function restart() {
     max-width="400px"
     panel-class="restart-required-dialog"
   >
-    <p>{{ t("neuralRuntimeUpdatedRestart") }}</p>
+    <p class="restart-required-msg">{{ t("neuralRuntimeUpdatedRestart") }}</p>
     <template #footer>
       <div class="app-modal-actions end">
-        <button type="button" class="ghost" @click="later">{{ t("later") }}</button>
-        <button type="button" class="primary" @click="restart">{{ t("restartApp") }}</button>
+        <AppButton plain @click="later">{{ t("later") }}</AppButton>
+        <AppButton type="primary" @click="restart">{{ t("restartApp") }}</AppButton>
       </div>
     </template>
   </AppModal>
 </template>
+
+<style scoped>
+.restart-required-msg {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+</style>
 
 <style>
 .app-modal-panel.restart-required-dialog .app-modal-body {
   gap: 0;
 }
 
-.app-modal-panel.restart-required-dialog p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.app-modal-panel.restart-required-dialog button.primary:not(:disabled) {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-
-.app-modal-panel.restart-required-dialog button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: #fff;
-  border-color: var(--accent-hover);
+.app-modal-backdrop.restart-required-dialog {
+  z-index: 10001;
 }
 </style>

@@ -15,6 +15,8 @@ export type LogEntry = {
 export type AppUiSync = {
   theme?: "dark" | "light";
   locale?: string;
+  /** Peer signal: reload shared `settings` (+ locale) from disk; leave `reader` prefs alone. */
+  settingsChanged?: boolean;
 };
 
 export const APP_UI_SYNC_EVENT = "app-ui-sync";
@@ -120,13 +122,14 @@ export async function broadcastUiSync(payload: AppUiSync) {
   }
 }
 
-/** Push theme/locale to other reader processes (event-driven bus; no-op if alone). */
+/** Push theme/locale/settings-changed to other reader processes (event-driven bus). */
 export async function broadcastPeerUiSync(payload: AppUiSync) {
   if (!inTauri()) return;
   try {
     await invoke("broadcast_reader_ui_sync", {
       theme: payload.theme ?? null,
       locale: payload.locale ?? null,
+      settingsChanged: payload.settingsChanged ?? null,
     });
   } catch {
     // Ignore when backend/event bus is unavailable.

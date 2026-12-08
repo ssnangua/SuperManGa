@@ -9,7 +9,9 @@ import {
   watch,
 } from "vue";
 
-export type SuggestInputItem = {
+import AppInput from "./AppInput.vue";
+
+export type AppSuggestInputItem = {
   id: string;
   label?: string;
   description?: string;
@@ -18,7 +20,7 @@ export type SuggestInputItem = {
 const props = withDefaults(
   defineProps<{
     modelValue: string;
-    items: readonly SuggestInputItem[];
+    items: readonly AppSuggestInputItem[];
     placeholder?: string;
     ariaLabel?: string;
     inputClass?: string;
@@ -42,9 +44,17 @@ const emit = defineEmits<{
 
 const focused = ref(false);
 const filterQuery = ref("");
-const inputRef = useTemplateRef<HTMLInputElement>("inputRef");
-const filterInputRef = useTemplateRef<HTMLInputElement>("filterInputRef");
+const inputRef = useTemplateRef<InstanceType<typeof AppInput>>("inputRef");
+const filterInputRef = useTemplateRef<InstanceType<typeof AppInput>>("filterInputRef");
 const panelRef = useTemplateRef<HTMLElement>("panelRef");
+
+function inputEl() {
+  return inputRef.value?.el ?? null;
+}
+
+function filterEl() {
+  return filterInputRef.value?.el ?? null;
+}
 const posLeft = ref(0);
 const posTop = ref(0);
 const panelWidth = ref(160);
@@ -53,7 +63,7 @@ const filterable = computed(() => Boolean(props.filterPlaceholder.trim()));
 
 const allItems = computed(() => {
   const seen = new Set<string>();
-  const out: SuggestInputItem[] = [];
+  const out: AppSuggestInputItem[] = [];
   for (const raw of props.items) {
     const id = raw.id.trim();
     if (!id || seen.has(id)) continue;
@@ -83,7 +93,7 @@ const listOpen = computed(
 );
 
 function applyPanelPosition(margin = 8, gap = 4) {
-  const trig = inputRef.value;
+  const trig = inputEl();
   const panel = panelRef.value;
   if (!trig || !panel) return;
   const r = trig.getBoundingClientRect();
@@ -109,7 +119,7 @@ function applyPanelPosition(margin = 8, gap = 4) {
 }
 
 async function positionPanel() {
-  const trig = inputRef.value;
+  const trig = inputEl();
   if (!trig) return;
   const r = trig.getBoundingClientRect();
   panelWidth.value = Math.max(r.width, 140);
@@ -122,7 +132,7 @@ async function positionPanel() {
 
 function panelKeepsFocus() {
   const active = document.activeElement;
-  if (active === inputRef.value || active === filterInputRef.value) return true;
+  if (active === inputEl() || active === filterEl()) return true;
   if (active && panelRef.value?.contains(active)) return true;
   return false;
 }
@@ -176,7 +186,7 @@ watch(listOpen, async (open) => {
     filterInputRef.value?.focus();
   }
   const selectedEl = panelRef.value?.querySelector<HTMLElement>(
-    ".suggest-input-option.on",
+    ".app-suggest-input-option.on",
   );
   selectedEl?.scrollIntoView({ block: "center" });
 });
@@ -199,14 +209,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="suggest-input">
-    <input
+  <div class="app-suggest-input">
+    <AppInput
       ref="inputRef"
-      :value="modelValue"
+      :model-value="modelValue"
       type="text"
       autocomplete="off"
-      spellcheck="false"
-      class="suggest-input-field"
+      :spellcheck="false"
+      class="app-suggest-input-field"
       :class="inputClass"
       :placeholder="placeholder"
       :aria-label="ariaLabel"
@@ -221,7 +231,7 @@ onBeforeUnmount(() => {
       <div
         v-if="listOpen"
         ref="panelRef"
-        class="suggest-input-panel"
+        class="app-suggest-input-panel"
         role="listbox"
         :style="{
           left: `${posLeft}px`,
@@ -230,14 +240,14 @@ onBeforeUnmount(() => {
         }"
         @click.stop
       >
-        <div v-if="filterable" class="suggest-input-header">
-          <input
+        <div v-if="filterable" class="app-suggest-input-header">
+          <AppInput
             ref="filterInputRef"
             v-model="filterQuery"
-            class="suggest-input-filter"
+            class="app-suggest-input-filter"
             type="search"
             autocomplete="off"
-            spellcheck="false"
+            :spellcheck="false"
             :placeholder="filterPlaceholder"
             :aria-label="filterPlaceholder"
             @keydown.stop="onKeydown"
@@ -246,7 +256,7 @@ onBeforeUnmount(() => {
           />
         </div>
         <div
-          class="suggest-input-scroll"
+          class="app-suggest-input-scroll"
           :style="{ maxHeight: `${scrollMaxHeight}px` }"
         >
           <button
@@ -254,7 +264,7 @@ onBeforeUnmount(() => {
             :key="item.id"
             type="button"
             role="option"
-            class="suggest-input-option"
+            class="app-suggest-input-option"
             :class="{
               on: item.id === modelValue,
               stacked: Boolean(item.description || (item.label && item.label !== item.id)),
@@ -262,8 +272,8 @@ onBeforeUnmount(() => {
             @mousedown.prevent
             @click="pick(item.id)"
           >
-            <span class="suggest-input-option-label">{{ item.label || item.id }}</span>
-            <span v-if="item.description" class="suggest-input-option-desc">{{
+            <span class="app-suggest-input-option-label">{{ item.label || item.id }}</span>
+            <span v-if="item.description" class="app-suggest-input-option-desc">{{
               item.description
             }}</span>
           </button>
@@ -274,7 +284,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.suggest-input {
+.app-suggest-input {
   position: relative;
   box-sizing: border-box;
   display: block;
@@ -283,13 +293,13 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.suggest-input-field {
+.app-suggest-input-field {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
 }
 
-.suggest-input-panel {
+.app-suggest-input-panel {
   position: fixed;
   z-index: var(--z-popover);
   box-sizing: border-box;
@@ -305,12 +315,12 @@ onBeforeUnmount(() => {
   box-shadow: var(--menu-shadow, 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent));
 }
 
-.suggest-input-header {
+.app-suggest-input-header {
   flex: none;
   padding: 2px 2px 6px;
 }
 
-.suggest-input-filter {
+.app-suggest-input-filter {
   box-sizing: border-box;
   display: block;
   width: 100%;
@@ -326,13 +336,13 @@ onBeforeUnmount(() => {
   line-height: 1.2;
 }
 
-.suggest-input-filter:focus,
-.suggest-input-filter:focus-visible {
+.app-suggest-input-filter:focus,
+.app-suggest-input-filter:focus-visible {
   border-color: var(--accent);
   outline: none;
 }
 
-.suggest-input-scroll {
+.app-suggest-input-scroll {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -342,7 +352,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 
-.suggest-input-option {
+.app-suggest-input-option {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -362,35 +372,35 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.suggest-input-option.stacked {
+.app-suggest-input-option.stacked {
   min-height: 44px;
 }
 
-.suggest-input-option:hover:not(.on),
-.suggest-input-option:focus-visible:not(.on) {
+.app-suggest-input-option:hover:not(.on),
+.app-suggest-input-option:focus-visible:not(.on) {
   border: none;
   background: var(--list-item-bg-hover);
   color: var(--ink);
 }
 
-.suggest-input-option.on {
+.app-suggest-input-option.on {
   background: var(--list-item-bg-active);
   color: var(--list-item-fg-active);
 }
 
-.suggest-input-option.on:hover {
+.app-suggest-input-option.on:hover {
   background: var(--list-item-bg-active);
   color: var(--list-item-fg-active);
 }
 
-.suggest-input-option-label {
+.app-suggest-input-option-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
 }
 
-.suggest-input-option-desc {
+.app-suggest-input-option-desc {
   font-size: 12px;
   line-height: 1.3;
   color: var(--muted);

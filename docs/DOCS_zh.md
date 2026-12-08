@@ -257,7 +257,7 @@ SuperManGa/
 │   ├── App.vue
 │   ├── reader.ts             # 阅读状态、打开漫画、设置、快捷键等核心逻辑
 │   ├── i18n.ts               # 五语言文案
-│   ├── components/           # UI（阅读视图、设置、OCR/神经资源对话框等）
+│   ├── components/           # UI（阅读视图、设置、OCR/神经资源对话框；共享 App* 控件等）
 │   ├── composables/
 │   ├── assets/
 │   └── lib/
@@ -390,7 +390,7 @@ sequenceDiagram
 |---|---|
 | `scroll` | 条漫纵向连续滚动；视口附近挂图；方向键上下按步长滚动 |
 | `single` | 单页翻页 |
-| `double` | 双页；可隔离封面；LTR / RTL；适应宽 / 高 / 整页 |
+| `double` | 双页；LTR / RTL；适应宽 / 高 / 整页。**首页单独显示**（`isolateCover`）挂在底栏阅读模式菜单「双页」的子项（开启时若当前非双页会一并切到双页）；不再放在「工具」菜单 |
 
 章节划分（前端 [`src/lib/chapters.ts`](../src/lib/chapters.ts)）：
 
@@ -530,7 +530,8 @@ flowchart LR
 └── secrets/             # 翻译 API 密钥文件回退（应用绑定）
 
 SuperManGaData/
-├── reader.json          # 设置 / 窗口状态（plugin-store）
+├── reader.json          # settings / reader / convert / window（plugin-store）
+├── history.json         # 最近打开（高频写盘，独立于 prefs）
 ├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
 ├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
 ├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化
@@ -539,7 +540,9 @@ SuperManGaData/
 └── convert-tmp/         # 批量转换临时目录
 ```
 
-`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 持有运行时 settings 对象。
+`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive，磁盘严格拆成 `settings`（`AppSettings`）与 `reader`（`ReaderPrefs`）。共享项变更才广播 `settingsChanged`，对端只合并 `settings`。`reader.translation` 为当前服务商 / OCR / 检测器 / 语言及文字叠层样式；`settings.translation` 为密钥与各服务配置等。设置 → 常规可启用共用「密码本」（`settings.passwordBook` / `passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。
+
+共享前端控件（`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon` 等）走 Element 风格 API：`AppButton` 支持 `type` / `plain` / `text` / `link`、`typeOnHover`（默认色，悬停再套 type）、`underline`；危险清空类操作常用 `plain` + `type="warning"` + `typeOnHover`。`AppIcon` 用 CSS 变量 `--icon-size` 定尺寸（父级可覆盖；`size` prop 仅在显式传入时写入变量），raw SVG 经 `normalizeSvg` 去 xml/宽高。按钮焦点环仅 `:focus-visible`（键盘），鼠标点击不留强调边框。
 
 ---
 
@@ -579,8 +582,10 @@ sequenceDiagram
 
 - 拖入队列后串行转为同目录 `.cbz`（已是 CBZ 则跳过；未加密 ZIP 改后缀或复制；加密 ZIP / RAR / CBR / 7z / PDF / 电子书则抽图后打包，**保留压缩包内目录结构**）。
 - 打包默认 **Store**（图片已压缩，避免二次 Deflate）。
-- 底栏：「PDF 使用栅格化」、转换后移入回收站、「加密 .cbz」（AES-256，默认关；开启后才显示密码框）。配置写入 `reader.json` 的 `convert` 键。
-- 源文件加密时暂停队列并弹密码框；进度事件 `convert-progress`（UI 显示百分比）。
+- 队列为 flex 行：文件名占剩余宽度并可换行；状态列按文案/图标收缩对齐（非固定百分比）。
+- 底栏：设置、窗口置顶（`alwaysOnTop`，默认开）、清空（`clean` 图标，悬停 warning）。转换选项在设置弹层：启用密码本（与阅读器共用列表，启用开关独立，默认开；可打开密码本管理）、PDF 栅格化、加密 .cbz（AES-256，默认关；开启后才显示密码框）、转换后移入回收站。配置写入 `reader.json` 的 `convert` 键。
+- 源文件加密时先试密码本（进度写入该行状态文案），失败再暂停队列弹密码框（可勾选加入密码本）；进度事件 `convert-progress`（UI 显示百分比）。
+- 日志窗（`log.html` / `LogApp.vue`）清空按钮同为 `clean` 图标 + 悬停 warning。
 
 ---
 
