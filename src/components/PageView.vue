@@ -168,8 +168,8 @@ function predictDevicePaint(page: number): { width: number; height: number } | u
   if (cssW < 1 || cssH < 1) return undefined;
   const splitX = halfOf(page) === "full" ? 1 : 2;
   return {
-    width: Math.max(1, Math.round(cssW * dpr)) * splitX,
-    height: Math.max(1, Math.round(cssH * dpr)),
+    width: Math.max(1, Math.floor(cssW * dpr)) * splitX,
+    height: Math.max(1, Math.floor(cssH * dpr)),
   };
 }
 

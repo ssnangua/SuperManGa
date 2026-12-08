@@ -17,12 +17,10 @@ import {
   ENHANCE_PRIORITY_PREV,
   canDisplayEnhance,
   cancelDisplayEnhance,
-  cancelPendingNeighborEnhance,
   displayEnhanceKey,
   getDisplayEnhance,
   prefetchDisplayEnhance,
   requestDisplayEnhance,
-  retainDisplayEnhanceJobs,
 } from "../lib/render/displayEnhance";
 import {
   NEURAL_PRIORITY_CURRENT,
@@ -206,8 +204,7 @@ function displayDpr() {
 
 /**
  * Backing-store size in device pixels for the visible CSS box.
- * Snap rect edges to the device-pixel grid so bitmap↔screen scale stays 1:1.
- * Fractional CSS boxes (common while resizing) otherwise cause soft up/down-sampling.
+ * Canvas width/height must be integers; no device-pixel edge snapping.
  */
 function paintSize() {
   const el = root.value;
@@ -216,8 +213,8 @@ function paintSize() {
   const rect = el.getBoundingClientRect();
   // Split halves: paint the full source into a 2×-wide bitmap; CSS crops the visible half.
   const scaleX = splitHalf.value ? 2 : 1;
-  const devW = Math.max(0, Math.round(rect.right * dpr) - Math.round(rect.left * dpr));
-  const devH = Math.max(0, Math.round(rect.bottom * dpr) - Math.round(rect.top * dpr));
+  const devW = Math.max(0, Math.floor(rect.width * dpr));
+  const devH = Math.max(0, Math.floor(rect.height * dpr));
   return {
     width: Math.max(0, devW * scaleX),
     height: Math.max(0, devH),
@@ -225,43 +222,50 @@ function paintSize() {
   };
 }
 
-/**
- * Bitmap in device pixels; CSS size = bitmap/dpr so the compositor never resamples.
- * (inset:0 + width:100% would stretch a stale/odd bitmap when the layout box is fractional.)
- */
+/** Bitmap in device pixels; CSS fills the layout box (inset 0 / 100%). */
 function ensureCanvasBacking(
   canvas: HTMLCanvasElement,
   width: number,
   height: number,
-  dpr: number,
+  _dpr: number,
 ) {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
   }
-  const cssW = width / Math.max(0.01, dpr);
-  const cssH = height / Math.max(0.01, dpr);
-  canvas.style.width = `${cssW}px`;
-  canvas.style.height = `${cssH}px`;
+  canvas.style.width = "";
+  canvas.style.height = "";
+}
+
+function prepareOverlayCtx(ctx: CanvasRenderingContext2D) {
+  // Avoid bilinear soften when the layout box CSS-scales a near-1:1 bitmap.
+  ctx.imageSmoothingEnabled = false;
 }
 
 /** Last enhance cache key requested by this slot. */
 let lastEnhanceKey = "";
+/** Neighbor prefetch keys last enqueued by this slot (dropped on turn-away / size change). */
+let lastPrefetchKeys: string[] = [];
+
+function cancelOwnPrefetch() {
+  for (const key of lastPrefetchKeys) cancelDisplayEnhance(key);
+  lastPrefetchKeys = [];
+}
 
 function cancelOwnEnhance() {
   if (lastEnhanceKey) {
     cancelDisplayEnhance(lastEnhanceKey);
     lastEnhanceKey = "";
-    return;
+  } else if (canDisplayEnhance(props.profile)) {
+    const dpr = displayDpr();
+    // Key includes size; placeholders are only used to cancel in-flight work.
+    cancelDisplayEnhance(
+      displayEnhanceKey(
+        enhanceRequest(props.src, 16, 16, dpr, ENHANCE_PRIORITY_CURRENT, true),
+      ),
+    );
   }
-  if (!canDisplayEnhance(props.profile)) return;
-  const dpr = displayDpr();
-  // Key includes size; placeholders are only used to cancel in-flight work.
-  cancelDisplayEnhance(
-    displayEnhanceKey(
-      enhanceRequest(props.src, 16, 16, dpr, ENHANCE_PRIORITY_CURRENT, true),
-    ),
-  );
+  cancelOwnPrefetch();
 }
 
 function reportNatural(fullW: number, fullH: number) {
@@ -409,7 +413,7 @@ function scheduleEnhancePrefetch(_width: number, _height: number, dpr: number) {
   if (!canDisplayEnhance(props.profile)) return;
   if (scrollDefersHeavy()) return;
 
-  const retain: string[] = [];
+  const nextKeys: string[] = [];
   if (props.prefetchNextSrc && props.prefetchNextPaint) {
     const { width, height } = props.prefetchNextPaint;
     if (width >= 16 && height >= 16) {
@@ -421,7 +425,7 @@ function scheduleEnhancePrefetch(_width: number, _height: number, dpr: number) {
         ENHANCE_PRIORITY_NEXT,
         true,
       );
-      retain.push(displayEnhanceKey(req));
+      nextKeys.push(displayEnhanceKey(req));
       prefetchDisplayEnhance(req);
     }
   }
@@ -436,13 +440,17 @@ function scheduleEnhancePrefetch(_width: number, _height: number, dpr: number) {
         ENHANCE_PRIORITY_PREV,
         true,
       );
-      retain.push(displayEnhanceKey(req));
+      nextKeys.push(displayEnhanceKey(req));
       prefetchDisplayEnhance(req);
     }
   }
-  // Drop stale next/prev jobs from the previous size so they do not block the new ones.
-  if (retain.length) retainDisplayEnhanceJobs(retain);
-  else cancelPendingNeighborEnhance();
+  // Drop only this slot's previous neighbor keys (size change / new targets).
+  // Do not wipe the whole neighbor queue — double-page mates schedule their own.
+  const keep = new Set(nextKeys);
+  for (const key of lastPrefetchKeys) {
+    if (!keep.has(key)) cancelDisplayEnhance(key);
+  }
+  lastPrefetchKeys = nextKeys;
 }
 
 function blitEnhanceFrame(
@@ -451,6 +459,7 @@ function blitEnhanceFrame(
   width: number,
   height: number,
 ) {
+  prepareOverlayCtx(ctx);
   ctx.clearRect(0, 0, width, height);
   // Only 1:1 blits — any stretch reintroduces soft resampling on top of bicubic.
   if (frame.width !== width || frame.height !== height) return;
@@ -531,6 +540,7 @@ function drawContainTop(
   srcW: number,
   srcH: number,
 ) {
+  prepareOverlayCtx(ctx);
   const scale = Math.min(width / srcW, height / srcH);
   const dw = srcW * scale;
   const dh = srcH * scale;
@@ -663,6 +673,7 @@ async function redraw() {
 
       const ctx = canvas.getContext("2d", { willReadFrequently: !isAnime });
       if (!ctx) return;
+      prepareOverlayCtx(ctx);
 
       const ensureCanvasSize = () => {
         ensureCanvasBacking(canvas, width, height, dpr);
@@ -705,6 +716,7 @@ async function redraw() {
       // Classic: hide overlay so the base <img> (original) shows until resample finishes.
       if (isAnime) {
         ensureCanvasSize();
+        prepareOverlayCtx(ctx);
         if (props.objectFit === "contain-top") {
           drawContainTop(ctx, image, width, height, natural.width, natural.height);
         } else {
@@ -763,6 +775,7 @@ async function redraw() {
         } else if (needsCanvas2d(props.profile)) {
           // Classic fallback: last resort blit of source so the slot is not empty forever.
           ensureCanvasSize();
+          prepareOverlayCtx(ctx);
           if (props.objectFit === "contain-top") {
             drawContainTop(ctx, image, width, height, natural.width, natural.height);
           } else {
@@ -781,6 +794,7 @@ async function redraw() {
     ensureCanvasBacking(canvas, width, height, dpr);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
+    prepareOverlayCtx(ctx);
 
     if (props.objectFit === "contain-top") {
       drawContainTop(ctx, image, width, height, natural.width, natural.height);
@@ -1119,18 +1133,12 @@ watch(upscaledSrc, () => {
   opacity: 0;
 }
 
-/*
- * Canvas overlay: size comes from JS (backing/dpr). Do not use inset/100% — that
- * lets a fractional layout box CSS-scale the bitmap and softens text on resize.
- */
+/* Canvas overlay fills the layout box; backing store is sized in device pixels. */
 .page-media .page-bitmap.overlay {
   position: absolute;
-  left: 0;
-  top: 0;
-  right: auto;
-  bottom: auto;
-  width: auto;
-  height: auto;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   max-width: none;
   max-height: none;
   opacity: 0;

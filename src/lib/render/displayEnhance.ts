@@ -486,11 +486,6 @@ export function retainDisplayEnhanceJobs(keys: Iterable<string>) {
   }
 }
 
-/** Drop every pending neighbor job (e.g. before re-warming after resize/zoom). */
-export function cancelPendingNeighborEnhance() {
-  retainDisplayEnhanceJobs([]);
-}
-
 /**
  * Drop every pending job whose key is not retained (including current).
  * Use when the visible page set changes quickly (progress scrub).
