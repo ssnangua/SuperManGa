@@ -78,22 +78,25 @@ export function canDisplayEnhance(profile: RenderProfile): boolean {
 }
 
 /**
- * Size is intentionally omitted: page slots vary by aspect, and neighbors are
- * prefetched from the current viewport box. Lookup uses a size tolerance instead.
+ * Include device-pixel size so zoom / DPI changes do not reuse a soft stretched frame.
+ * contain-top height follows width×aspect at render time, so height is omitted there.
  */
 export function displayEnhanceKey(request: Omit<DisplayEnhanceRequest, "priority">): string {
+  const w = Math.round(request.canvasWidth);
+  const h =
+    request.objectFit === "contain-top" ? 0 : Math.round(request.canvasHeight);
   return [
     request.profile,
     request.src,
     request.objectFit,
     request.dpr,
     request.layout ?? "",
+    w,
+    h,
   ].join("|");
 }
 
-/** Accept cached frames within this relative size / aspect delta (stretch on blit). */
-const SIZE_TOLERANCE = 0.08;
-
+/** Exact size only — even 1px stretch softens glyphs after classic resample. */
 function sizeCloseEnough(
   bw: number,
   bh: number,
@@ -101,16 +104,7 @@ function sizeCloseEnough(
   height: number,
 ): boolean {
   if (width < 16 || height < 16 || bw < 1 || bh < 1) return false;
-  if (
-    Math.abs(bw - width) / width > SIZE_TOLERANCE
-    || Math.abs(bh - height) / height > SIZE_TOLERANCE
-  ) {
-    return false;
-  }
-  // Reject letterboxed / squashed frames that happen to match one edge within tolerance.
-  const wantAspect = width / height;
-  const gotAspect = bw / bh;
-  return Math.abs(gotAspect - wantAspect) / wantAspect <= SIZE_TOLERANCE;
+  return bw === width && bh === height;
 }
 
 function estimateBytes(width: number, height: number) {

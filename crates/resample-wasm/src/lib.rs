@@ -1,4 +1,6 @@
-//! Classic resample for SuperManGa (box-pyramid average + separable bicubic/lanczos).
+//! Classic resample for SuperManGa (box-pyramid average; separable bicubic/lanczos).
+//! Bicubic: Keys a=-1.0 with scale-aware support (sharper than CSS “bilinear” on text).
+//! Lanczos: scale-aware support when downscaling.
 //! Built with `simd128` so LLVM can vectorize hot loops.
 #![allow(clippy::too_many_arguments)]
 
@@ -22,12 +24,13 @@ fn clamp_byte(v: f32) -> u8 {
     }
 }
 
+/// Keys cubic with a = -1.0 (stronger negative lobes than Catmull–Rom / a=-0.75).
 fn cubic_weight(t: f32) -> f32 {
     let at = t.abs();
     if at <= 1.0 {
-        1.5 * at * at * at - 2.5 * at * at + 1.0
+        at * at * at - 2.0 * at * at + 1.0
     } else if at < 2.0 {
-        -0.5 * at * at * at + 2.5 * at * at - 4.0 * at + 2.0
+        -at * at * at + 5.0 * at * at - 8.0 * at + 4.0
     } else {
         0.0
     }
@@ -179,17 +182,26 @@ fn box_resample_integer(src: &Image<'_>, tw: usize, th: usize) -> Image<'static>
 
 type Tap = (usize, f32);
 
-fn build_kernel(dest: usize, src: usize, radius: f32, weight_at: fn(f32) -> f32) -> Vec<Vec<Tap>> {
+fn build_kernel(
+    dest: usize,
+    src: usize,
+    radius: f32,
+    weight_at: fn(f32) -> f32,
+    // When true, stretch support by downscale ratio (anti-alias). False = classic fixed neighborhood.
+    scale_support: bool,
+) -> Vec<Vec<Tap>> {
     let scale = src as f32 / dest as f32;
+    let filter_scale = if scale_support { scale.max(1.0) } else { 1.0 };
+    let support = radius * filter_scale;
     let mut kernels = Vec::with_capacity(dest);
     for i in 0..dest {
         let center = (i as f32 + 0.5) * scale - 0.5;
-        let left = (center - radius + 1e-6).floor() as isize;
-        let right = (center + radius - 1e-6).ceil() as isize;
+        let left = (center - support + 1e-6).floor() as isize;
+        let right = (center + support - 1e-6).ceil() as isize;
         let mut taps = Vec::new();
         let mut sum = 0.0f32;
         for s in left..=right {
-            let w = weight_at(center - s as f32);
+            let w = weight_at((center - s as f32) / filter_scale);
             if w == 0.0 {
                 continue;
             }
@@ -211,7 +223,14 @@ fn build_kernel(dest: usize, src: usize, radius: f32, weight_at: fn(f32) -> f32)
     kernels
 }
 
-fn separable_resample(src: &Image<'_>, tw: usize, th: usize, radius: f32, weight_at: fn(f32) -> f32) -> Image<'static> {
+fn separable_resample(
+    src: &Image<'_>,
+    tw: usize,
+    th: usize,
+    radius: f32,
+    weight_at: fn(f32) -> f32,
+    scale_support: bool,
+) -> Image<'static> {
     let sw = src.width;
     let sh = src.height;
     let s = src.data.as_ref();
@@ -222,8 +241,8 @@ fn separable_resample(src: &Image<'_>, tw: usize, th: usize, radius: f32, weight
             data: Cow::Owned(s.to_vec()),
         };
     }
-    let x_kernel = build_kernel(tw, sw, radius, weight_at);
-    let y_kernel = build_kernel(th, sh, radius, weight_at);
+    let x_kernel = build_kernel(tw, sw, radius, weight_at, scale_support);
+    let y_kernel = build_kernel(th, sh, radius, weight_at, scale_support);
     let mut temp = vec![0f32; tw * sh * 4];
     for y in 0..sh {
         let row = y * sw * 4;
@@ -311,7 +330,7 @@ fn average_resample(src: &Image<'_>, tw: usize, th: usize) -> Image<'static> {
         };
     }
     if tw >= src.width && th >= src.height {
-        return separable_resample(src, tw, th, 2.0, cubic_weight);
+        return separable_resample(src, tw, th, 2.0, cubic_weight, true);
     }
     let pre = box_pyramid_toward(src, tw, th);
     if pre.width == tw && pre.height == th {
@@ -320,27 +339,14 @@ fn average_resample(src: &Image<'_>, tw: usize, th: usize) -> Image<'static> {
     box_resample_integer(&pre, tw, th)
 }
 
-fn separable_with_prepass(
-    src: &Image<'_>,
-    tw: usize,
-    th: usize,
-    radius: f32,
-    weight_at: fn(f32) -> f32,
-) -> Image<'static> {
-    if tw < src.width && th < src.height {
-        let pre = box_pyramid_toward(src, tw, th);
-        return separable_resample(&pre, tw, th, radius, weight_at);
-    }
-    separable_resample(src, tw, th, radius, weight_at)
-}
-
 fn resample_inner(src: &Image<'_>, tw: usize, th: usize, kind: u8) -> Image<'static> {
     match kind {
         KIND_AVERAGE => average_resample(src, tw, th),
         KIND_AVERAGE_SHARP_WEAK => sharpen(&average_resample(src, tw, th), 0.35),
         KIND_AVERAGE_SHARP_STRONG => sharpen(&average_resample(src, tw, th), 0.7),
-        KIND_LANCZOS => separable_with_prepass(src, tw, th, 3.0, |t| lanczos_weight(t, 3.0)),
-        _ => separable_with_prepass(src, tw, th, 2.0, cubic_weight),
+        KIND_LANCZOS => separable_resample(src, tw, th, 3.0, |t| lanczos_weight(t, 3.0), true),
+        // Scale-aware Keys a=-1: edge overshoot keeps glyphs sharper than CSS auto downscale.
+        _ => separable_resample(src, tw, th, 2.0, cubic_weight, true),
     }
 }
 

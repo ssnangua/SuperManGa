@@ -188,18 +188,57 @@ function sourceSize(image: HTMLImageElement | ImageBitmap) {
   return { width: image.width, height: image.height };
 }
 
+/**
+ * Full OS / monitor scale — do not cap (capping forces CSS upscale and softens text).
+ * Same issue as https://stackoverflow.com/q/41528103 : CSS `<img>` is painted at
+ * device pixels automatically; canvas bitmaps are not unless we multiply by DPR.
+ */
+function displayDpr() {
+  return window.devicePixelRatio || 1;
+}
+
+/**
+ * Backing-store size in device pixels for the visible CSS box.
+ * Snap rect edges to the device-pixel grid so bitmap↔screen scale stays 1:1.
+ * Fractional CSS boxes (common while resizing) otherwise cause soft up/down-sampling.
+ */
 function paintSize() {
   const el = root.value;
   if (!el) return { width: 0, height: 0, dpr: 1 };
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = displayDpr();
+  const rect = el.getBoundingClientRect();
   // Split halves: paint the full source into a 2×-wide bitmap; CSS crops the visible half.
   const scaleX = splitHalf.value ? 2 : 1;
-  const width = Math.max(0, Math.round(el.clientWidth * scaleX * dpr));
-  const height = Math.max(0, Math.round(el.clientHeight * dpr));
-  return { width, height, dpr };
+  const devW = Math.max(0, Math.round(rect.right * dpr) - Math.round(rect.left * dpr));
+  const devH = Math.max(0, Math.round(rect.bottom * dpr) - Math.round(rect.top * dpr));
+  return {
+    width: Math.max(0, devW * scaleX),
+    height: Math.max(0, devH),
+    dpr,
+  };
 }
 
-/** Last enhance cache key requested by this slot (size is not part of the key). */
+/**
+ * Bitmap in device pixels; CSS size = bitmap/dpr so the compositor never resamples.
+ * (inset:0 + width:100% would stretch a stale/odd bitmap when the layout box is fractional.)
+ */
+function ensureCanvasBacking(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  dpr: number,
+) {
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const cssW = width / Math.max(0.01, dpr);
+  const cssH = height / Math.max(0.01, dpr);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+}
+
+/** Last enhance cache key requested by this slot. */
 let lastEnhanceKey = "";
 
 function cancelOwnEnhance() {
@@ -209,8 +248,8 @@ function cancelOwnEnhance() {
     return;
   }
   if (!canDisplayEnhance(props.profile)) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  // Key ignores canvas size — placeholders are enough to rebuild it.
+  const dpr = displayDpr();
+  // Key includes size; placeholders are only used to cancel in-flight work.
   cancelDisplayEnhance(
     displayEnhanceKey(
       enhanceRequest(props.src, 16, 16, dpr, ENHANCE_PRIORITY_CURRENT, true),
@@ -373,12 +412,9 @@ function blitEnhanceFrame(
   height: number,
 ) {
   ctx.clearRect(0, 0, width, height);
-  if (frame.width === width && frame.height === height) {
-    ctx.drawImage(frame, 0, 0);
-    return;
-  }
-  // 1px layout rounding: stretch rather than flash a decode-sized miss.
-  ctx.drawImage(frame, 0, 0, width, height);
+  // Only 1:1 blits — any stretch reintroduces soft resampling on top of bicubic.
+  if (frame.width !== width || frame.height !== height) return;
+  ctx.drawImage(frame, 0, 0);
 }
 
 /**
@@ -398,10 +434,7 @@ function blitCachedEnhanceAt(
   );
   const frame = getDisplayEnhance(key, width, height);
   if (!frame) return false;
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
+  ensureCanvasBacking(canvas, width, height, dpr);
   const ctx = canvas.getContext("2d");
   if (!ctx) return false;
   blitEnhanceFrame(ctx, frame, width, height);
@@ -592,10 +625,7 @@ async function redraw() {
       if (!ctx) return;
 
       const ensureCanvasSize = () => {
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-        }
+        ensureCanvasBacking(canvas, width, height, dpr);
       };
 
       if (preview) {
@@ -704,10 +734,7 @@ async function redraw() {
 
     anime4k?.dispose();
     anime4k = null;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
+    ensureCanvasBacking(canvas, width, height, dpr);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
 
@@ -1012,10 +1039,20 @@ watch(upscaledSrc, () => {
   opacity: 0;
 }
 
-/* Keep decoded <img> as fallback; canvas covers it only after a frame is drawn. */
+/*
+ * Canvas overlay: size comes from JS (backing/dpr). Do not use inset/100% — that
+ * lets a fractional layout box CSS-scale the bitmap and softens text on resize.
+ */
 .page-media .page-bitmap.overlay {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
   opacity: 0;
   pointer-events: none;
 }

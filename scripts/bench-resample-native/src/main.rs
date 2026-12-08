@@ -24,9 +24,9 @@ fn clamp_byte(v: f32) -> u8 {
 fn cubic_weight(t: f32) -> f32 {
     let at = t.abs();
     if at <= 1.0 {
-        1.5 * at * at * at - 2.5 * at * at + 1.0
+        at * at * at - 2.0 * at * at + 1.0
     } else if at < 2.0 {
-        -0.5 * at * at * at + 2.5 * at * at - 4.0 * at + 2.0
+        -at * at * at + 5.0 * at * at - 8.0 * at + 4.0
     } else {
         0.0
     }
@@ -172,16 +172,19 @@ fn sharpen(src: &Image, amount: f32) -> Image {
 type Tap = (usize, f32);
 
 fn build_kernel(dest: usize, src: usize, radius: f32) -> Vec<Vec<Tap>> {
+    // Match app bicubic: scale-aware support + Keys a=-1.
     let scale = src as f32 / dest as f32;
+    let filter_scale = scale.max(1.0);
+    let support = radius * filter_scale;
     let mut kernels = Vec::with_capacity(dest);
     for i in 0..dest {
         let center = (i as f32 + 0.5) * scale - 0.5;
-        let left = (center - radius + 1e-6).floor() as isize;
-        let right = (center + radius - 1e-6).ceil() as isize;
+        let left = (center - support + 1e-6).floor() as isize;
+        let right = (center + support - 1e-6).ceil() as isize;
         let mut taps = Vec::new();
         let mut sum = 0.0f32;
         for s in left..=right {
-            let w = cubic_weight(center - s as f32);
+            let w = cubic_weight((center - s as f32) / filter_scale);
             if w == 0.0 {
                 continue;
             }

@@ -16,6 +16,8 @@ export async function imageToImageData(
   canvas.height = height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("2d context unavailable");
+  // Natural-size decode must stay 1:1; default smoothing would soften sources before WASM.
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(image, 0, 0, width, height);
   return ctx.getImageData(0, 0, width, height);
 }

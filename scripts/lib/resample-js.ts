@@ -22,10 +22,11 @@ function lanczosWeight(x: number, a: number) {
   return (a * Math.sin(px) * Math.sin(px / a)) / (px * px);
 }
 
+/** Keys cubic with a = -1.0 (stronger negative lobes than Catmull–Rom / a=-0.75). */
 function cubicWeight(t: number) {
   const at = Math.abs(t);
-  if (at <= 1) return 1.5 * at * at * at - 2.5 * at * at + 1;
-  if (at < 2) return -0.5 * at * at * at + 2.5 * at * at - 4 * at + 2;
+  if (at <= 1) return at * at * at - 2 * at * at + 1;
+  if (at < 2) return -at * at * at + 5 * at * at - 8 * at + 4;
   return 0;
 }
 
@@ -34,17 +35,20 @@ function buildKernel(
   srcSize: number,
   radius: number,
   weightAt: (t: number) => number,
+  scaleSupport: boolean,
 ): Tap[][] {
   const scale = srcSize / destSize;
+  const filterScale = scaleSupport ? Math.max(scale, 1) : 1;
+  const support = radius * filterScale;
   const kernels: Tap[][] = new Array(destSize);
   for (let i = 0; i < destSize; i += 1) {
     const center = (i + 0.5) * scale - 0.5;
-    const left = Math.floor(center - radius + 1e-6);
-    const right = Math.ceil(center + radius - 1e-6);
+    const left = Math.floor(center - support + 1e-6);
+    const right = Math.ceil(center + support - 1e-6);
     const taps: Tap[] = [];
     let sum = 0;
     for (let s = left; s <= right; s += 1) {
-      const weight = weightAt(center - s);
+      const weight = weightAt((center - s) / filterScale);
       if (weight === 0) continue;
       const index = clamp(s, 0, srcSize - 1);
       taps.push({ index, weight });
@@ -67,14 +71,15 @@ function separableResample(
   targetHeight: number,
   radius: number,
   weightAt: (t: number) => number,
+  scaleSupport: boolean,
 ): ImageData {
   const tw = Math.max(1, Math.round(targetWidth));
   const th = Math.max(1, Math.round(targetHeight));
   const { width, height, data } = source;
   if (width === tw && height === th) return source;
 
-  const xKernel = buildKernel(tw, width, radius, weightAt);
-  const yKernel = buildKernel(th, height, radius, weightAt);
+  const xKernel = buildKernel(tw, width, radius, weightAt, scaleSupport);
+  const yKernel = buildKernel(th, height, radius, weightAt, scaleSupport);
   const temp = new Float32Array(tw * height * 4);
 
   for (let y = 0; y < height; y += 1) {
@@ -250,28 +255,12 @@ function averageResample(source: ImageData, targetWidth: number, targetHeight: n
 
   // Upscale: area-average is undefined — sharp separable cubic.
   if (tw >= width && th >= height) {
-    return separableResample(source, tw, th, 2, cubicWeight);
+    return separableResample(source, tw, th, 2, cubicWeight, true);
   }
 
   const pre = boxPyramidToward(source, tw, th);
   if (pre.width === tw && pre.height === th) return pre;
   return boxResampleInteger(pre, tw, th);
-}
-
-function separableWithPrepass(
-  source: ImageData,
-  targetWidth: number,
-  targetHeight: number,
-  radius: number,
-  weightAt: (t: number) => number,
-): ImageData {
-  const tw = Math.max(1, Math.round(targetWidth));
-  const th = Math.max(1, Math.round(targetHeight));
-  if (source.width === tw && source.height === th) return source;
-  // Large downscale: limited 2× box prepass (anti-alias), then standard separable kernel.
-  const pre =
-    tw < source.width && th < source.height ? boxPyramidToward(source, tw, th) : source;
-  return separableResample(pre, tw, th, radius, weightAt);
 }
 
 export function sharpenImageData(source: ImageData, amount: number): ImageData {
@@ -312,8 +301,8 @@ export function resampleImageData(
   }
 
   if (kind === "lanczos") {
-    return separableWithPrepass(source, tw, th, 3, (t) => lanczosWeight(t, 3));
+    return separableResample(source, tw, th, 3, (t) => lanczosWeight(t, 3), true);
   }
 
-  return separableWithPrepass(source, tw, th, 2, cubicWeight);
+  return separableResample(source, tw, th, 2, cubicWeight, true);
 }
