@@ -17,10 +17,12 @@ import {
   ENHANCE_PRIORITY_PREV,
   canDisplayEnhance,
   cancelDisplayEnhance,
+  cancelPendingNeighborEnhance,
   displayEnhanceKey,
   getDisplayEnhance,
   prefetchDisplayEnhance,
   requestDisplayEnhance,
+  retainDisplayEnhanceJobs,
 } from "../lib/render/displayEnhance";
 import {
   NEURAL_PRIORITY_CURRENT,
@@ -67,6 +69,9 @@ const props = defineProps<{
   /** Explicit neighbor physical indexes (double-page spreads may skip ±1). */
   prefetchNextIndex?: number;
   prefetchPrevIndex?: number;
+  /** Predicted device-pixel paint size for neighbor enhance (from PageView layout math). */
+  prefetchNextPaint?: { width: number; height: number };
+  prefetchPrevPaint?: { width: number; height: number };
   /** False while warm / off-layout — cancel pending enhance so scrubbing does not backlog WASM. */
   active?: boolean;
 }>();
@@ -99,6 +104,8 @@ let drawGen = 0;
 let observer: ResizeObserver | null = null;
 let retryTimer = 0;
 let resizeTimer = 0;
+/** Debounced neighbor re-warm after window resize / zoom (independent of current enhance). */
+let prefetchResizeTimer = 0;
 /** True when the last classic paint skipped kernels due to scroll motion. */
 let deferredClassicPreview = false;
 /** True when Anime4K was skipped for a cheap drawImage during scroll. */
@@ -286,6 +293,16 @@ function scheduleResizeRedraw() {
   }, RESIZE_DEBOUNCE_MS);
 }
 
+/** Re-prefetch neighbors at the latest predicted paint size after layout settles. */
+function scheduleResizePrefetch() {
+  window.clearTimeout(prefetchResizeTimer);
+  prefetchResizeTimer = window.setTimeout(() => {
+    if (!props.active || !useOverlay.value) return;
+    if (!canDisplayEnhance(props.profile)) return;
+    scheduleEnhancePrefetch(0, 0, displayDpr());
+  }, RESIZE_DEBOUNCE_MS);
+}
+
 /** Let the browser paint (e.g. close menus) before CPU-heavy classic/neural work. */
 function afterPaint() {
   return new Promise<void>((resolve) => {
@@ -388,21 +405,44 @@ function enhanceRequest(
 }
 
 /** Neighbor warm-up for classic resample / Anime4K (current → next → prev). */
-function scheduleEnhancePrefetch(width: number, height: number, dpr: number) {
+function scheduleEnhancePrefetch(_width: number, _height: number, dpr: number) {
   if (!canDisplayEnhance(props.profile)) return;
-  if (width < 16 || height < 16) return;
   if (scrollDefersHeavy()) return;
 
-  if (props.prefetchNextSrc) {
-    prefetchDisplayEnhance(
-      enhanceRequest(props.prefetchNextSrc, width, height, dpr, ENHANCE_PRIORITY_NEXT),
-    );
+  const retain: string[] = [];
+  if (props.prefetchNextSrc && props.prefetchNextPaint) {
+    const { width, height } = props.prefetchNextPaint;
+    if (width >= 16 && height >= 16) {
+      const req = enhanceRequest(
+        props.prefetchNextSrc,
+        width,
+        height,
+        dpr,
+        ENHANCE_PRIORITY_NEXT,
+        true,
+      );
+      retain.push(displayEnhanceKey(req));
+      prefetchDisplayEnhance(req);
+    }
   }
-  if (props.prefetchPrevSrc) {
-    prefetchDisplayEnhance(
-      enhanceRequest(props.prefetchPrevSrc, width, height, dpr, ENHANCE_PRIORITY_PREV),
-    );
+  if (props.prefetchPrevSrc && props.prefetchPrevPaint) {
+    const { width, height } = props.prefetchPrevPaint;
+    if (width >= 16 && height >= 16) {
+      const req = enhanceRequest(
+        props.prefetchPrevSrc,
+        width,
+        height,
+        dpr,
+        ENHANCE_PRIORITY_PREV,
+        true,
+      );
+      retain.push(displayEnhanceKey(req));
+      prefetchDisplayEnhance(req);
+    }
   }
+  // Drop stale next/prev jobs from the previous size so they do not block the new ones.
+  if (retain.length) retainDisplayEnhanceJobs(retain);
+  else cancelPendingNeighborEnhance();
 }
 
 function blitEnhanceFrame(
@@ -579,7 +619,7 @@ async function redraw() {
     return;
   }
 
-  // Cache hit before decode: avoid original→enhanced flash on page turns.
+  // Cache hit before decode: skip original→enhanced wait on page turns.
   if (
     canDisplayEnhance(props.profile)
     && width >= 16
@@ -679,8 +719,12 @@ async function redraw() {
           return;
         }
       } else {
+        // Classic: show base <img> until resample finishes (avoids blank page turns).
         overlayReady.value = false;
       }
+
+      // Enqueue neighbors before awaiting current so upscales can overlap.
+      scheduleEnhancePrefetch(width, height, dpr);
 
       const req = enhanceRequest(props.src, width, height, dpr, ENHANCE_PRIORITY_CURRENT, true);
       lastEnhanceKey = displayEnhanceKey(req);
@@ -829,6 +873,8 @@ onMounted(() => {
       }
     }
     scheduleResizeRedraw();
+    // Do not wait for current-page enhance — re-warm neighbors at the new size.
+    scheduleResizePrefetch();
   });
   if (root.value) observer.observe(root.value);
   syncMediaBox();
@@ -842,6 +888,7 @@ onBeforeUnmount(() => {
   neuralBusy.value = false;
   window.clearTimeout(retryTimer);
   window.clearTimeout(resizeTimer);
+  window.clearTimeout(prefetchResizeTimer);
   observer?.disconnect();
   anime4k?.dispose();
   anime4k = null;
@@ -875,8 +922,40 @@ watch(
       cancelOwnEnhance();
       return;
     }
-    if (was === false && useOverlay.value) void redraw();
+    if (was === false && useOverlay.value) {
+      // warm→visible: blit cached neighbor frame as soon as layout settles.
+      void nextTick(() => {
+        const canvas = canvasEl.value;
+        if (canvas) {
+          const { width, height, dpr } = paintSize();
+          if (blitCachedEnhanceAt(canvas, width, height, dpr)) {
+            scheduleEnhancePrefetch(width, height, dpr);
+            return;
+          }
+        }
+        void redraw();
+      });
+    }
   },
+);
+
+/** Zoom / fit / viewport changes update predicted neighbor paint — re-warm cache. */
+watch(
+  () =>
+    [
+      props.prefetchNextSrc,
+      props.prefetchPrevSrc,
+      props.prefetchNextPaint?.width,
+      props.prefetchNextPaint?.height,
+      props.prefetchPrevPaint?.width,
+      props.prefetchPrevPaint?.height,
+      props.profile,
+    ] as const,
+  () => {
+    if (!props.active || !useOverlay.value) return;
+    scheduleEnhancePrefetch(0, 0, displayDpr());
+  },
+  { flush: "post" },
 );
 
 watch(
@@ -1033,7 +1112,8 @@ watch(upscaledSrc, () => {
 /*
  * contain-top canvases leave transparent letterbox; a visible base <img> underneath
  * stacks into a shingled double-image (especially in scroll mode). Hide the base
- * once an overlay is covering it; keep it visible while waiting for enhance.
+ * once an overlay is covering it; keep it visible while waiting for enhance so
+ * page turns do not flash blank.
  */
 .page-media .page-bitmap.base.base-covered {
   opacity: 0;

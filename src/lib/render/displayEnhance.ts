@@ -18,8 +18,9 @@ export const ENHANCE_PRIORITY_CURRENT = 0;
 export const ENHANCE_PRIORITY_NEXT = 1;
 export const ENHANCE_PRIORITY_PREV = 2;
 
-const MAX_CACHE_ENTRIES = 8;
-const MAX_CACHE_BYTES = 96 * 1024 * 1024;
+const MAX_CACHE_ENTRIES = 12;
+/** Large enough for current+next+prev at high zoom (e.g. 3× ~50MB upscales). */
+const MAX_CACHE_BYTES = 384 * 1024 * 1024;
 const MAX_PENDING = 6;
 
 export type DisplayEnhanceObjectFit = "fill" | "contain-top";
@@ -483,6 +484,11 @@ export function retainDisplayEnhanceJobs(keys: Iterable<string>) {
     cancelledKeys.add(key);
     rejectJob(job, new Error("enhance dropped"));
   }
+}
+
+/** Drop every pending neighbor job (e.g. before re-warming after resize/zoom). */
+export function cancelPendingNeighborEnhance() {
+  retainDisplayEnhanceJobs([]);
 }
 
 /**

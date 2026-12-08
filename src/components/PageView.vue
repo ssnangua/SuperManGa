@@ -67,7 +67,10 @@ function spreadOf(index: number) {
 }
 
 /** Prefetch counterpart in the next/prev spread (double) or immediate neighbor (single). */
-function prefetchTarget(page: number, forward: boolean): { index: number; src: string } | undefined {
+function prefetchTarget(
+  page: number,
+  forward: boolean,
+): { index: number; logical: number; src: string } | undefined {
   if (props.count <= 0) return undefined;
   let target: number | undefined;
   if (props.mode !== "double") {
@@ -87,7 +90,87 @@ function prefetchTarget(page: number, forward: boolean): { index: number; src: s
     target = neighbor[Math.min(offset, neighbor.length - 1)];
   }
   if (target == null) return undefined;
-  return { index: logicalToPhysical(target), src: imageSrc(target) };
+  return {
+    index: logicalToPhysical(target),
+    logical: target,
+    src: imageSrc(target),
+  };
+}
+
+/** Layout (--w/--h) size for a page as it would appear in its own spread. */
+function layoutSizeInOwnSpread(page: number) {
+  const spread = spreadOf(page);
+  if (!settings.spreadEqualHeight || spread.length < 2) return sizeOf(page);
+  const equalized = equalizePairHeights(spread.map(sizeOf));
+  const index = spread.indexOf(page);
+  return equalized[Math.max(0, index)] ?? sizeOf(page);
+}
+
+/** Spread page boxes used for fit math when `page` is visible in its own spread. */
+function spreadLayoutPages(page: number) {
+  const spread = spreadOf(page);
+  if (props.mode === "double" && spread.length === 1) {
+    const size = sizeOf(spread[0]!);
+    return [size, size];
+  }
+  if (!settings.spreadEqualHeight || spread.length < 2) return spread.map(sizeOf);
+  return equalizePairHeights(spread.map(sizeOf));
+}
+
+/**
+ * Device-pixel paint size the neighbor slot will request (matches PageMedia.paintSize).
+ * Natural size comes from sizes/measured; display pixels follow the same fit CSS as the stage.
+ */
+function predictDevicePaint(page: number): { width: number; height: number } | undefined {
+  const layout = layoutSizeInOwnSpread(page);
+  if (layout.width < 2 || layout.height < 2) return undefined;
+
+  const dpr = Math.max(0.01, window.devicePixelRatio || 1);
+  const screen = Math.max(0.01, screenScale.value);
+  const pages = spreadLayoutPages(page);
+  const sumW = pages.reduce((sum, entry) => sum + entry.width, 0) || 1;
+  const maxH = pages.reduce((max, entry) => Math.max(max, entry.height), 0) || 1;
+  const gap = pages.length > 1 ? Math.max(0, settings.spreadGap) : 0;
+  const fit = layoutFit.value;
+
+  let cssW = 0;
+  let cssH = 0;
+  if (fit === "original") {
+    cssW = layout.width / screen;
+    cssH = layout.height / screen;
+  } else if (fit === "original-scale") {
+    const scale = Math.max(0.01, props.originalScale);
+    cssW = (layout.width * scale) / screen;
+    cssH = (layout.height * scale) / screen;
+  } else if (fit === "fixed-width") {
+    cssW = (Math.max(1, props.fixedWidth) / screen) * (layout.width / sumW);
+    cssH = cssW * (layout.height / Math.max(1, layout.width));
+  } else {
+    const vpW = viewport.value.width;
+    const vpH = viewport.value.height;
+    if (vpW < 1 || vpH < 1) return undefined;
+    if (fit === "width") {
+      cssW = (vpW - gap) * (layout.width / sumW);
+      cssH = cssW * (layout.height / Math.max(1, layout.width));
+    } else if (fit === "height") {
+      cssH = vpH * (layout.height / maxH);
+      cssW = cssH * (layout.width / Math.max(1, layout.height));
+    } else {
+      const height = Math.min(
+        vpH * (layout.height / maxH),
+        ((vpW - gap) * layout.height) / sumW,
+      );
+      cssH = height;
+      cssW = height * (layout.width / Math.max(1, layout.height));
+    }
+  }
+
+  if (cssW < 1 || cssH < 1) return undefined;
+  const splitX = halfOf(page) === "full" ? 1 : 2;
+  return {
+    width: Math.max(1, Math.round(cssW * dpr)) * splitX,
+    height: Math.max(1, Math.round(cssH * dpr)),
+  };
 }
 
 function pagesReady(pages: number[]) {
@@ -132,29 +215,53 @@ const displayOrder = computed(() => {
   return pages;
 });
 
+type PrefetchNeighbor = {
+  index: number;
+  logical: number;
+  src: string;
+  /** Device-pixel canvas size for enhance prefetch (exactSize). */
+  paint?: { width: number; height: number };
+};
+
 type LayoutSlot =
   | {
       kind: "page";
       page: number;
       /** Off-layout neighbor kept mounted so adjacent turns reuse the same PageMedia. */
       warm?: boolean;
-      prefetchNext?: { index: number; src: string };
-      prefetchPrev?: { index: number; src: string };
+      prefetchNext?: PrefetchNeighbor;
+      prefetchPrev?: PrefetchNeighbor;
     }
   | { kind: "placeholder"; width: number; height: number };
 
 function pageSlot(page: number, warm = false): LayoutSlot {
+  const next = warm ? undefined : prefetchTarget(page, true);
+  const prev = warm ? undefined : prefetchTarget(page, false);
   return {
     kind: "page",
     page,
     warm,
-    prefetchNext: warm ? undefined : prefetchTarget(page, true),
-    prefetchPrev: warm ? undefined : prefetchTarget(page, false),
+    prefetchNext: next
+      ? { ...next, paint: predictDevicePaint(next.logical) }
+      : undefined,
+    prefetchPrev: prev
+      ? { ...prev, paint: predictDevicePaint(prev.logical) }
+      : undefined,
   };
 }
 
 /** Visible spread (+ blank mate) first, then warm neighbors — same parent so Vue reuses PageMedia by page key. */
 const layoutSlots = computed((): LayoutSlot[] => {
+  // Neighbor paint sizes depend on these even when page identity does not change.
+  void viewport.value;
+  void layoutFit.value;
+  void props.originalScale;
+  void props.fixedWidth;
+  void screenScale.value;
+  void settings.spreadGap;
+  void settings.spreadEqualHeight;
+  void pageSpins;
+
   const pages = paintedSpread.value;
   let visible: LayoutSlot[];
   if (!needsPlaceholder.value) {
@@ -517,6 +624,8 @@ onBeforeUnmount(() => {
               :prefetch-prev-src="slot.prefetchPrev?.src"
               :prefetch-next-index="slot.prefetchNext?.index"
               :prefetch-prev-index="slot.prefetchPrev?.index"
+              :prefetch-next-paint="slot.prefetchNext?.paint"
+              :prefetch-prev-paint="slot.prefetchPrev?.paint"
               :active="!slot.warm"
               :pending="
                 !slot.warm
