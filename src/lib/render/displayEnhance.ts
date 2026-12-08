@@ -305,8 +305,16 @@ async function renderAnime4k(
   return createImageBitmap(canvas);
 }
 
-async function runJob(job: PendingJob): Promise<ImageBitmap> {
-  const { request } = job;
+/**
+ * Load + classic/Anime4K (or plain blit) without touching the display cache.
+ * Used by the magnifier frame pool so ZOOM frames do not share display LRU.
+ */
+export async function renderEnhanceBitmap(
+  request: Omit<DisplayEnhanceRequest, "priority">,
+): Promise<ImageBitmap> {
+  if (!canDisplayEnhance(request.profile)) {
+    throw new Error("profile does not use display enhance");
+  }
   let heldSrc = "";
   try {
     const image = await loadSource(request.src);
@@ -322,9 +330,8 @@ async function runJob(job: PendingJob): Promise<ImageBitmap> {
           request.objectFit,
         );
 
-    let bitmap: ImageBitmap;
     if (isAnime4kProfile(request.profile)) {
-      bitmap = await renderAnime4k(
+      return await renderAnime4k(
         image,
         request.profile,
         size.width,
@@ -332,33 +339,36 @@ async function runJob(job: PendingJob): Promise<ImageBitmap> {
         request.objectFit,
         request.dpr,
       );
-    } else if (needsCanvas2d(request.profile)) {
-      bitmap = await renderClassic(
+    }
+    if (needsCanvas2d(request.profile)) {
+      return await renderClassic(
         image,
         request.profile,
         size.width,
         size.height,
         request.objectFit,
       );
-    } else {
-      const canvas = document.createElement("canvas");
-      canvas.width = size.width;
-      canvas.height = size.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2d context unavailable");
-      if (request.objectFit === "contain-top") {
-        drawContainTop(ctx, image, size.width, size.height, natural.width, natural.height);
-      } else {
-        ctx.drawImage(image, 0, 0, size.width, size.height);
-      }
-      bitmap = await createImageBitmap(canvas);
     }
-
-    putDisplayEnhance(job.key, bitmap);
-    return bitmap;
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("2d context unavailable");
+    if (request.objectFit === "contain-top") {
+      drawContainTop(ctx, image, size.width, size.height, natural.width, natural.height);
+    } else {
+      ctx.drawImage(image, 0, 0, size.width, size.height);
+    }
+    return await createImageBitmap(canvas);
   } finally {
     if (heldSrc) releasePageSource(heldSrc);
   }
+}
+
+async function runJob(job: PendingJob): Promise<ImageBitmap> {
+  const bitmap = await renderEnhanceBitmap(job.request);
+  putDisplayEnhance(job.key, bitmap);
+  return bitmap;
 }
 
 function pickNextJob(): PendingJob | null {
