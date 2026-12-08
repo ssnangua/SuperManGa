@@ -1,7 +1,7 @@
 {
   "name": "supermanga",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "A simple, practical local manga reader with upscaling and translation.",
   "type": "module",
   "homepage": "https://github.com/ssnangua/SuperManGa",
