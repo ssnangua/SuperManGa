@@ -388,9 +388,10 @@ sequenceDiagram
 
 | Mode | Behavior |
 |---|---|
-| `scroll` | Continuous vertical webtoon; mount images near the viewport; Up/Down scroll by configured step |
 | `single` | One page at a time |
-| `double` | Two-page spread; LTR / RTL; fit width / height / page. **Show cover alone** (`isolateCover`) lives under the bottom reading-mode menu → Double submenu (turning it on also switches to double if needed); it is no longer under Tools |
+| `double` | Two-page spread; LTR / RTL; fit width / height / page. **Show cover alone** (`isolateCover`): turning it on also switches to double if needed |
+| `scroll` | Continuous vertical webtoon; mount images near the viewport; Up/Down scroll by configured step |
+| `splitDoublePages` | **Split into two pages**: splits each image in half by reading direction and recombines them in double-page mode |
 
 Chapter detection (frontend [`src/lib/chapters.ts`](../src/lib/chapters.ts)):
 

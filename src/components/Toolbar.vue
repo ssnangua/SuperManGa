@@ -63,6 +63,8 @@ import {
   showExtractBar,
   isolateCover,
   setIsolateCover,
+  setSplitDoublePages,
+  splitDoublePages,
 } from "../reader";
 import { maskModalOpen } from "../lib/maskModal";
 import { isNeuralProfile } from "../lib/render/profile";
@@ -370,6 +372,10 @@ function toggleIsolateCover() {
   if (next) settings.readingMode = "double";
 }
 
+function toggleSplitDoublePages() {
+  setSplitDoublePages(!splitDoublePages.value);
+}
+
 watch(openPopup, (name) => {
   if (name !== "mode") doubleSubOpen.value = false;
 });
@@ -618,6 +624,19 @@ const showSeek = computed(() => {
             <button
               type="button"
               class="with-icon"
+              role="menuitemcheckbox"
+              :class="{ on: splitDoublePages }"
+              :aria-checked="splitDoublePages"
+              :title="t('splitDoublePagesHint')"
+              @click="toggleSplitDoublePages"
+            >
+              <AppIcon name="splitDouble" />
+              <span class="label">{{ t('splitDoublePages') }}</span>
+            </button>
+            <div class="sep"></div>
+            <button
+              type="button"
+              class="with-icon"
               role="option"
               :class="{ on: settings.readingMode === 'single' }"
               :aria-selected="settings.readingMode === 'single'"
@@ -649,7 +668,6 @@ const showSeek = computed(() => {
                   role="menuitemcheckbox"
                   :class="{ on: isolateCover }"
                   :aria-checked="isolateCover"
-                  :disabled="!comic"
                   @click="toggleIsolateCover"
                 >
                   <span class="mark"><AppIcon v-if="isolateCover" name="checked" /></span>

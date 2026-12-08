@@ -71,8 +71,6 @@ import {
   saveImage,
   setLocale,
   setRenderProfile,
-  setSplitDoublePages,
-  splitDoublePages,
   settings,
   settingsOpen,
   toggleDevtools,
@@ -509,10 +507,6 @@ function onPointerDown(event: PointerEvent) {
 function run(action: () => void) {
   closeMenus();
   action();
-}
-
-function toggleSplitDoublePages() {
-  setSplitDoublePages(!splitDoublePages.value);
 }
 
 async function openHistory(item: HistoryItem) {
@@ -1075,17 +1069,6 @@ onBeforeUnmount(() => {
             <AppIcon name="lens" />
             <span class="label">{{ t('magnifier') }}</span>
             <span class="key">{{ shortcutDisplay('magnifier') }}</span>
-          </button>
-          <div class="sep"></div>
-          <button
-            type="button"
-            :class="{ on: splitDoublePages }"
-            :disabled="!comic"
-            :title="t('splitDoublePagesHint')"
-            @click="run(toggleSplitDoublePages)"
-          >
-            <AppIcon name="splitDouble" />
-            <span class="label">{{ t('splitDoublePages') }}</span>
           </button>
           <div class="sep"></div>
           <button type="button" :disabled="!comic" @click="run(openImageInfo)"><AppIcon name="info" /><span class="label">{{ t('imageInfo') }}</span><span class="key">{{ shortcutDisplay('imageInfo') }}</span></button>
