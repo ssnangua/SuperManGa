@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import { computed, onMounted, watch } from "vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppSwitch from "./AppSwitch.vue";
 
 import { listImageAssets } from "../lib/render/assets";
 import {
@@ -98,7 +98,7 @@ onMounted(() => {
 
       <div class="form-row">
         <span>{{ t("neuralBookPreUpscale") }}</span>
-        <SwitchToggle
+        <AppSwitch
           v-model="bookPreUpscale"
           class="neural-switch"
           :aria-label="t('neuralBookPreUpscale')"
@@ -108,7 +108,7 @@ onMounted(() => {
 
       <div class="form-row">
         <span>{{ t("neuralShimmer") }}</span>
-        <SwitchToggle
+        <AppSwitch
           v-model="settings.neuralShimmer"
           class="neural-switch"
           :aria-label="t('neuralShimmer')"

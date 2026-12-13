@@ -20,13 +20,13 @@ import {
   bookmarks,
 } from "../reader";
 import AppButton from "./AppButton.vue";
-import VirtualList from "./VirtualList.vue";
+import AppVirtualList from "./AppVirtualList.vue";
 const { t } = useI18n();
 
 /** Row height + gap, aligned with dropdown option density. */
 const SIDE_LIST_ROW_STRIDE = 40;
 
-const listRef = ref<InstanceType<typeof VirtualList> | null>(null);
+const listRef = ref<InstanceType<typeof AppVirtualList> | null>(null);
 /** List click owns the page change — do not re-center the active row. */
 let skipActiveScroll = false;
 
@@ -176,7 +176,7 @@ watch(sideOpen, (open) => {
     <div v-if="sideTab === 'bookmarks'" class="side-pane">
       <div class="side-list-host">
         <p v-if="bookmarks.length === 0" class="side-empty">{{ t("emptyBookmarks") }}</p>
-        <VirtualList
+        <AppVirtualList
           v-else
           ref="listRef"
           class="side-virtual"
@@ -214,7 +214,7 @@ watch(sideOpen, (open) => {
               </div>
             </div>
           </template>
-        </VirtualList>
+        </AppVirtualList>
       </div>
       <div class="side-actions">
         <span v-if="bookmarks.length > 0" class="side-count">
@@ -245,7 +245,7 @@ watch(sideOpen, (open) => {
       <div class="side-list-host">
         <p v-if="chapters.invalidRule" class="side-empty">{{ t("invalidRule") }}</p>
         <p v-else-if="chapters.chapters.length === 0" class="side-empty">{{ t("emptyChapters") }}</p>
-        <VirtualList
+        <AppVirtualList
           v-else
           ref="listRef"
           class="side-virtual"
@@ -270,7 +270,7 @@ watch(sideOpen, (open) => {
               <span class="side-item-page-num">{{ chapterPagesLabel(index) }}</span>
             </button>
           </template>
-        </VirtualList>
+        </AppVirtualList>
       </div>
       <div class="side-actions">
         <span v-if="chapters.chapters.length > 0" class="side-count">

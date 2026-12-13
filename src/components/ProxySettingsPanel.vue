@@ -9,9 +9,9 @@ import AppButton from "./AppButton.vue";
 import AppSelect, { type AppSelectOption } from "./AppSelect.vue";
 import AppIcon from "./AppIcon.vue";
 import AppInput from "./AppInput.vue";
-import PasswordInput from "./PasswordInput.vue";
+import AppPasswordInput from "./AppPasswordInput.vue";
 import AppSuggestInput, { type AppSuggestInputItem } from "./AppSuggestInput.vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppSwitch from "./AppSwitch.vue";
 
 const { t } = useI18n();
 const props = defineProps<{ active: boolean }>();
@@ -147,7 +147,7 @@ async function runProxyTest() {
       <div class="asset-row proxy-section-head">
         <h3 class="settings-section-title">{{ t("proxyEnable") }}</h3>
         <div class="asset-actions">
-          <SwitchToggle v-model="settings.proxyEnabled" :aria-label="t('proxyEnable')" />
+          <AppSwitch v-model="settings.proxyEnabled" :aria-label="t('proxyEnable')" />
         </div>
       </div>
 
@@ -220,7 +220,7 @@ async function runProxyTest() {
           <div class="proxy-row-main proxy-row-main--baseline">
             <span class="proxy-label proxy-label--short">{{ t("proxyPass") }}</span>
             <div class="proxy-field">
-              <PasswordInput
+              <AppPasswordInput
                 v-model="settings.proxyPass"
                 :placeholder="t('optional')"
                 autocomplete="new-password"

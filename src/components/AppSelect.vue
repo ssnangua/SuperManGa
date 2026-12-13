@@ -12,7 +12,7 @@ import { type AppLangTag } from "./AppLangTags.vue";
 import AppInput from "./AppInput.vue";
 import AppSelectOptionRow from "./AppSelectOptionRow.vue";
 import AppIcon from "./AppIcon.vue";
-import LoadingDotsBounce from "./LoadingDotsBounce.vue";
+import AppLoadingDots from "./AppLoadingDots.vue";
 import "../lib/langFlag.css";
 
 export type AppSelectTag = AppLangTag;
@@ -316,7 +316,7 @@ onBeforeUnmount(() => {
           role="status"
           aria-live="polite"
         >
-          <LoadingDotsBounce :ellipsis="false" :size="28" />
+          <AppLoadingDots :ellipsis="false" :size="28" />
         </div>
         <template v-else>
           <div v-if="filterable" class="app-select-header">

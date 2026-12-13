@@ -11,7 +11,7 @@ import {
 } from "../reader";
 import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
-import LoadingDotsBounce from "./LoadingDotsBounce.vue";
+import AppLoadingDots from "./AppLoadingDots.vue";
 
 const { t } = useI18n();
 
@@ -62,7 +62,7 @@ function iconName(kind: AppToastKind): string {
         role="status"
       >
         <span class="app-toast-msg">{{ centerStatus.text }}</span>
-        <LoadingDotsBounce v-if="centerStatus.loading" />
+        <AppLoadingDots v-if="centerStatus.loading" />
       </div>
     </div>
 

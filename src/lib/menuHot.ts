@@ -8,7 +8,7 @@ function menuButton(target: EventTarget | null): HTMLButtonElement | null {
   if (!(target instanceof Element)) return null;
   const button = target.closest("button");
   if (!(button instanceof HTMLButtonElement) || button.disabled) return null;
-  if (!button.closest(".bar-menu")) return null;
+  if (!button.closest(".app-menu")) return null;
   return button;
 }
 
@@ -23,7 +23,7 @@ function onOver(event: PointerEvent) {
   if (event.relatedTarget instanceof Node && button.contains(event.relatedTarget)) return;
   if (leaveTarget && leaveTarget !== button) leaveTarget.classList.remove("is-hot");
   cancelLeave();
-  const menu = button.closest(".bar-menu");
+  const menu = button.closest(".app-menu");
   menu?.querySelectorAll<HTMLElement>(".is-hot").forEach((item) => {
     if (item !== button) item.classList.remove("is-hot");
   });

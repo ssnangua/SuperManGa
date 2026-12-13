@@ -4,8 +4,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { locales, type Locale, type MessageKey } from "../i18n";
 import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
-import BarMenu from "./BarMenu.vue";
-import RangeSlider from "./RangeSlider.vue";
+import AppMenu from "./AppMenu.vue";
+import AppSlider from "./AppSlider.vue";
 import {
   isNeuralProfile,
   neuralProfileForAsset,
@@ -500,7 +500,7 @@ function onPointerDown(event: PointerEvent) {
     dismissMenusOutside();
     return;
   }
-  if (target instanceof Element && target.closest(".menu-label, .bar-menu")) return;
+  if (target instanceof Element && target.closest(".menu-label, .app-menu")) return;
   closeMenus();
 }
 
@@ -553,7 +553,7 @@ watch([open, historyOpen, languageOpen, translateSub], () => {
 async function clampMenus() {
   await nextTick();
   const pad = 8;
-  const menus = [...document.querySelectorAll<HTMLElement>(".menubar .bar-menu")];
+  const menus = [...document.querySelectorAll<HTMLElement>(".menubar .app-menu")];
   for (const menu of menus) {
     menu.style.maxWidth = "";
     menu.style.maxHeight = "";
@@ -638,12 +638,12 @@ onBeforeUnmount(() => {
           :class="{ open: open === 'file' }"
           @click="toggle('file')"
         ><AppIcon name="menu" /><span>{{ t('menuFile') }}</span></button>
-        <BarMenu v-if="open === 'file'">
+        <AppMenu v-if="open === 'file'">
           <button type="button" @click="run(openArchiveDialog)"><AppIcon name="open" /><span class="label">{{ t('openArchive') }}</span><span class="key">{{ shortcutDisplay('openArchive') }}</span></button>
           <button type="button" @click="run(openFolderDialog)"><AppIcon name="folderOpen" /><span class="label">{{ t('openFolder') }}</span><span class="key">{{ shortcutDisplay('openFolder') }}</span></button>
           <div class="has-sub" @mouseenter="showHistorySub" @mouseleave="historyOpen = false">
             <button type="button" @click="toggleHistorySub"><span class="menu-ico" aria-hidden="true"></span><span class="label">{{ t('history') }}</span><span class="key"><AppIcon name="expand" /></span></button>
-            <BarMenu v-show="historyOpen" sub class="history-menu">
+            <AppMenu v-show="historyOpen" sub class="history-menu">
               <button v-if="history.length === 0" type="button" disabled>{{ t('historyEmpty') }}</button>
               <template v-else>
                 <div class="history-list">
@@ -662,7 +662,7 @@ onBeforeUnmount(() => {
                   <button type="button" @click="run(() => { void clearHistory(); })"><span class="label">{{ t('clearHistory') }}</span></button>
                 </div>
               </template>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div class="sep"></div>
           <button type="button" :disabled="!comic" @click="run(() => { void revealCurrent(); })"><span class="menu-ico" aria-hidden="true"></span><span class="label">{{ t('showInExplorer') }}</span></button>
@@ -670,7 +670,7 @@ onBeforeUnmount(() => {
           <div class="sep"></div>
           <div class="has-sub" @mouseenter="showLanguageSub" @mouseleave="languageOpen = false">
             <button type="button" @click="toggleLanguageSub"><AppIcon name="language" /><span class="label">{{ t('language') }}</span><span class="key"><AppIcon name="expand" /></span></button>
-            <BarMenu v-show="languageOpen" sub>
+            <AppMenu v-show="languageOpen" sub>
               <button
                 v-for="item in uiLocaleMenuItems"
                 :key="item.id"
@@ -688,14 +688,14 @@ onBeforeUnmount(() => {
                 />
                 <span class="label">{{ t(item.labelKey) }}</span>
               </button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <button type="button" @click="openSettings"><AppIcon name="setting" /><span class="label">{{ t('settings') }}</span><span class="key">{{ shortcutDisplay('settings') }}</span></button>
           <button type="button" @click="openShortcuts"><AppIcon name="keyboard" /><span class="label">{{ t('shortcuts') }}</span></button>
           <div class="sep"></div>
           <button type="button" @click="run(openNewWindow)"><AppIcon name="newWindow" /><span class="label">{{ t('openNewWindow') }}</span><span class="key">{{ shortcutDisplay('openNewWindow') }}</span></button>
           <button type="button" @click="run(() => { void exitApp(); })"><span class="menu-ico" aria-hidden="true"></span><span class="label">{{ t('closeWindow') }}</span><span class="key">{{ shortcutDisplay('closeWindow') }}</span></button>
-        </BarMenu>
+        </AppMenu>
       </div>
       <div class="menu-slot" @mouseenter="enter('image')">
         <button
@@ -704,7 +704,7 @@ onBeforeUnmount(() => {
           :class="{ open: open === 'image' }"
           @click="toggle('image')"
         ><AppIcon name="image" /><span>{{ t('image') }}</span></button>
-        <BarMenu v-if="open === 'image'">
+        <AppMenu v-if="open === 'image'">
           <button
             v-for="item in classicItems"
             :key="item.id"
@@ -737,7 +737,7 @@ onBeforeUnmount(() => {
             class="menu-model-missing"
           >{{ t('modelNotInstalled') }}</span></span></button>
           <button type="button" @click="run(openImageAssets)"><AppIcon name="setting" /><span class="label">{{ t('imageAssetsConfig') }}</span></button>
-        </BarMenu>
+        </AppMenu>
       </div>
       <div class="menu-slot" @mouseenter="enter('color')">
         <button
@@ -746,7 +746,7 @@ onBeforeUnmount(() => {
           :class="{ open: open === 'color', on: colorAdjusted }"
           @click="toggle('color')"
         ><AppIcon name="palette" /><span>{{ t('colorAdjust') }}</span></button>
-        <BarMenu
+        <AppMenu
           v-if="open === 'color'"
           class="color-adjust-menu"
           role="dialog"
@@ -758,7 +758,7 @@ onBeforeUnmount(() => {
               <tr v-for="row in colorRows" :key="row.key">
                 <th scope="row">{{ t(row.labelKey) }}</th>
                 <td class="range">
-                  <RangeSlider
+                  <AppSlider
                     :min="0"
                     :max="200"
                     :step="1"
@@ -800,7 +800,7 @@ onBeforeUnmount(() => {
               </tr>
             </tbody>
           </table>
-        </BarMenu>
+        </AppMenu>
       </div>
       <div class="menu-slot" @mouseenter="enter('translate')">
         <button
@@ -809,7 +809,7 @@ onBeforeUnmount(() => {
           :class="{ open: open === 'translate', on: ocrEnabled }"
           @click="toggle('translate')"
         ><AppIcon name="translate" /><span>{{ t('menuTranslate') }}</span></button>
-        <BarMenu v-if="open === 'translate'">
+        <AppMenu v-if="open === 'translate'">
           <button
             type="button"
             class="choice"
@@ -846,7 +846,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="key"><AppIcon name="expand" /></span>
             </button>
-            <BarMenu v-show="translateSub === 'detector'" sub class="bar-menu-rich">
+            <AppMenu v-show="translateSub === 'detector'" sub class="app-menu-rich">
               <button
                 v-for="item in textDetectorMenuOptions"
                 :key="item.id"
@@ -898,7 +898,7 @@ onBeforeUnmount(() => {
                 <span class="mark"><AppIcon v-if="refineMenuOn" name="checked" /></span>
                 <AppSelectOptionRow :option="refineMenuOption" />
               </button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div class="sep"></div>
           <div
@@ -914,7 +914,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="key"><AppIcon name="expand" /></span>
             </button>
-            <BarMenu v-show="translateSub === 'engine'" sub class="bar-menu-rich">
+            <AppMenu v-show="translateSub === 'engine'" sub class="app-menu-rich">
               <button
                 v-for="item in ocrEngineMenuOptions"
                 :key="item.id"
@@ -933,7 +933,7 @@ onBeforeUnmount(() => {
                 <span class="mark"><AppIcon v-if="currentOcrEngine === item.id" name="checked" /></span>
                 <AppSelectOptionRow :option="item" />
               </button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div
             class="has-sub"
@@ -955,7 +955,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="key"><AppIcon name="expand" /></span>
             </button>
-            <BarMenu v-show="translateSub === 'source'" sub>
+            <AppMenu v-show="translateSub === 'source'" sub>
               <button
                 v-for="item in sourceLangMenuItems"
                 :key="item.id"
@@ -974,7 +974,7 @@ onBeforeUnmount(() => {
                 <AppIcon v-else name="language" class="menu-lang-icon" />
                 <span class="label">{{ item.label }}</span>
               </button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div class="sep"></div>
           <div
@@ -996,7 +996,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="key"><AppIcon name="expand" /></span>
             </button>
-            <BarMenu v-show="translateSub === 'target'" sub>
+            <AppMenu v-show="translateSub === 'target'" sub>
               <button
                 v-for="item in targetLangMenuItems"
                 :key="item.id"
@@ -1014,7 +1014,7 @@ onBeforeUnmount(() => {
                 />
                 <span class="label">{{ item.label }}</span>
               </button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div
             class="has-sub"
@@ -1029,7 +1029,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="key"><AppIcon name="expand" /></span>
             </button>
-            <BarMenu v-show="translateSub === 'provider'" sub class="bar-menu-rich">
+            <AppMenu v-show="translateSub === 'provider'" sub class="app-menu-rich">
               <button
                 v-for="item in providerMenuOptions"
                 :key="item.id"
@@ -1043,14 +1043,14 @@ onBeforeUnmount(() => {
                 </span>
                 <AppSelectOptionRow :option="item" />
               </button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div class="sep"></div>
           <button type="button" @click="run(openTranslationSettings)">
             <AppIcon name="setting" />
             <span class="label">{{ t('translationSettings') }}</span>
           </button>
-        </BarMenu>
+        </AppMenu>
       </div>
       <div class="menu-slot" @mouseenter="enter('info')">
         <button
@@ -1059,7 +1059,7 @@ onBeforeUnmount(() => {
           :class="{ open: open === 'info' }"
           @click="toggle('info')"
         ><AppIcon name="tools" /><span>{{ t('menuInfo') }}</span></button>
-        <BarMenu v-if="open === 'info'">
+        <AppMenu v-if="open === 'info'">
           <button
             type="button"
             :class="{ on: magnifierOn }"
@@ -1079,7 +1079,7 @@ onBeforeUnmount(() => {
             <AppIcon name="convert" />
             <span class="label">{{ t('convertToCbz') }}</span>
           </button>
-        </BarMenu>
+        </AppMenu>
       </div>
       <div class="menu-slot" @mouseenter="enter('help')">
         <button
@@ -1088,14 +1088,14 @@ onBeforeUnmount(() => {
           :class="{ open: open === 'help' }"
           @click="toggle('help')"
         ><AppIcon name="help" /><span>{{ t('menuHelp') }}</span></button>
-        <BarMenu v-if="open === 'help'">
+        <AppMenu v-if="open === 'help'">
           <button type="button" @click="run(() => { void openLogs(); })"><AppIcon name="terminal" /><span class="label">{{ t('logs') }}</span><span class="key">{{ logsShortcutLabel }}</span></button>
           <button type="button" @click="run(() => { void toggleDevtools(); })"><AppIcon name="devtools" /><span class="label">{{ t('developerTools') }}</span><span class="key">{{ devtoolsShortcutLabel }}</span></button>
           <div class="sep"></div>
           <button type="button" @click="run(() => { void checkForUpdates(); })"><AppIcon name="refresh" /><span class="label">{{ t('checkForUpdates') }}</span></button>
           <button type="button" @click="run(() => { void openGithubRepo(); })"><AppIcon name="github" /><span class="label">{{ t('github') }}</span></button>
           <button type="button" @click="run(() => { void showAbout(); })"><AppIcon name="info" /><span class="label">{{ t('about') }}</span></button>
-        </BarMenu>
+        </AppMenu>
       </div>
     </div>
     <div class="menubar-trailing">
@@ -1184,13 +1184,13 @@ onBeforeUnmount(() => {
   --icon-size: 14px;
 }
 
-.bar-menu.color-adjust-menu {
+.app-menu.color-adjust-menu {
   width: min(420px, calc(100vw - 16px));
   min-width: 320px;
   padding: 10px 12px;
 }
 
-.bar-menu.color-adjust-menu button {
+.app-menu.color-adjust-menu button {
   width: auto;
   justify-content: center;
   white-space: nowrap;
@@ -1223,7 +1223,7 @@ onBeforeUnmount(() => {
   padding-right: 10px;
 }
 
-.color-adjust-table td.range :deep(.range-slider) {
+.color-adjust-table td.range :deep(.app-slider) {
   display: block;
   width: 100%;
   min-width: 120px;
@@ -1235,8 +1235,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.bar-menu.color-adjust-menu .color-adjust-table td.value .color-value.app-button,
-.bar-menu.color-adjust-menu .color-adjust-table td.value .color-value-editing {
+.app-menu.color-adjust-menu .color-adjust-table td.value .color-value.app-button,
+.app-menu.color-adjust-menu .color-adjust-table td.value .color-value-editing {
   width: auto;
   min-width: 0;
   max-width: none;
@@ -1254,8 +1254,8 @@ onBeforeUnmount(() => {
   color: inherit;
 }
 
-.bar-menu.color-adjust-menu .color-adjust-table td.value .color-value.app-button:hover:not(:disabled),
-.bar-menu.color-adjust-menu
+.app-menu.color-adjust-menu .color-adjust-table td.value .color-value.app-button:hover:not(:disabled),
+.app-menu.color-adjust-menu
   .color-adjust-table
   td.value
   .color-value.app-button:hover:not(:disabled)
@@ -1306,7 +1306,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.bar-menu.color-adjust-menu .color-adjust-reset.app-button {
+.app-menu.color-adjust-menu .color-adjust-reset.app-button {
   padding: 2px 8px;
   font-size: 12px;
   line-height: 18px;
@@ -1316,7 +1316,7 @@ onBeforeUnmount(() => {
   color: inherit;
 }
 
-.bar-menu.color-adjust-menu .color-adjust-reset.app-button:hover:not(:disabled) {
+.app-menu.color-adjust-menu .color-adjust-reset.app-button:hover:not(:disabled) {
   border: none;
   color: var(--chrome-active);
   background: color-mix(in srgb, var(--chrome-active) 18%, transparent);

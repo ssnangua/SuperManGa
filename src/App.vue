@@ -25,7 +25,7 @@ import Toolbar from "./components/Toolbar.vue";
 import ScrollView from "./components/ScrollView.vue";
 import AppButton from "./components/AppButton.vue";
 import AppIcon from "./components/AppIcon.vue";
-import LoadingDotsBounce from "./components/LoadingDotsBounce.vue";
+import AppLoadingDots from "./components/AppLoadingDots.vue";
 import { bindMenuHot } from "./lib/menuHot";
 import {
   altDown,
@@ -386,7 +386,7 @@ function clearAlt() {
     <div v-if="globalBusy" class="global-busy" role="status" aria-live="polite">
       <div class="global-busy-card">
         <span>{{ globalBusyText || t('assetBusy') }}</span>
-        <LoadingDotsBounce />
+        <AppLoadingDots />
       </div>
     </div>
   </div>

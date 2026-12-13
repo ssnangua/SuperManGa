@@ -22,7 +22,7 @@ import {
   thumbnailsOpen,
   thumbSizeScrubbing,
 } from "../reader";
-import VirtualGrid from "./VirtualGrid.vue";
+import AppVirtualGrid from "./AppVirtualGrid.vue";
 
 const THUMB_GAP_X = 12;
 const THUMB_GAP_Y = 14;
@@ -42,7 +42,7 @@ type ThumbAnchor = {
   fromCenter: number;
 };
 
-const gridRef = ref<InstanceType<typeof VirtualGrid> | null>(null);
+const gridRef = ref<InstanceType<typeof AppVirtualGrid> | null>(null);
 const loaded = reactive<Record<number, boolean>>({});
 const columns = ref(4);
 const gridWidth = ref(0);
@@ -463,7 +463,7 @@ watch(
 </script>
 
 <template>
-  <VirtualGrid
+  <AppVirtualGrid
     ref="gridRef"
     class="thumbs"
     :item-count="pageCount"
@@ -511,11 +511,11 @@ watch(
         >{{ pageName(index) }}</span>
       </button>
     </template>
-  </VirtualGrid>
+  </AppVirtualGrid>
 </template>
 
 <style scoped>
-/* Class lands on VirtualGrid root via attr fallthrough. */
+/* Class lands on AppVirtualGrid root via attr fallthrough. */
 :deep(.thumbs) {
   flex: 1 1 auto;
   min-width: 0;

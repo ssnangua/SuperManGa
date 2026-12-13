@@ -3,9 +3,9 @@ import { useI18n } from "vue-i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
-import BarMenu from "./BarMenu.vue";
-import RangeSlider from "./RangeSlider.vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppMenu from "./AppMenu.vue";
+import AppSlider from "./AppSlider.vue";
+import AppSwitch from "./AppSwitch.vue";
 import { hideAppTip, showAppTip } from "../lib/appTip";
 import {
   canShowFullscreenPanel,
@@ -326,7 +326,7 @@ function showPopup(name: PopupName) {
   }
   openPopup.value = name;
   void nextTick(() => {
-      for (const menu of document.querySelectorAll<HTMLElement>(".toolbar .bar-menu")) {
+      for (const menu of document.querySelectorAll<HTMLElement>(".toolbar .app-menu")) {
       if (getComputedStyle(menu).display === "none") continue;
       menu.style.marginLeft = "";
       const rect = menu.getBoundingClientRect();
@@ -610,17 +610,17 @@ const showSeek = computed(() => {
         <template v-if="thumbnailsOpen">
           <span class="thumb-toggle">
             <span>{{ t("thumbIndex") }}</span>
-            <SwitchToggle v-model="settings.thumbShowIndex" size="sm" :aria-label="t('thumbIndex')" />
+            <AppSwitch v-model="settings.thumbShowIndex" size="sm" :aria-label="t('thumbIndex')" />
           </span>
           <span class="thumb-toggle">
             <span>{{ t("thumbFileName") }}</span>
-            <SwitchToggle v-model="settings.thumbShowName" size="sm" :aria-label="t('thumbFileName')" />
+            <AppSwitch v-model="settings.thumbShowName" size="sm" :aria-label="t('thumbFileName')" />
           </span>
         </template>
         <template v-else>
         <div class="menu-wrap" @mouseenter="showPopup('mode')" @mouseleave="scheduleHidePopup('mode')">
           <AppButton aria-haspopup="listbox" :aria-expanded="openPopup === 'mode'" :icon="modeIcon[settings.readingMode]" />
-          <BarMenu v-show="openPopup === 'mode'" placement="up" role="listbox" @mouseenter="showPopup('mode')" @mouseleave="scheduleHidePopup('mode')">
+          <AppMenu v-show="openPopup === 'mode'" placement="up" role="listbox" @mouseenter="showPopup('mode')" @mouseleave="scheduleHidePopup('mode')">
             <button
               type="button"
               class="with-icon"
@@ -661,7 +661,7 @@ const showSeek = computed(() => {
                 <span class="label">{{ t('double') }}</span>
                 <span class="key"><AppIcon name="expand" /></span>
               </button>
-              <BarMenu v-show="doubleSubOpen" sub role="menu">
+              <AppMenu v-show="doubleSubOpen" sub role="menu">
                 <button
                   type="button"
                   class="with-icon"
@@ -673,7 +673,7 @@ const showSeek = computed(() => {
                   <span class="mark"><AppIcon v-if="isolateCover" name="checked" /></span>
                   <span class="label">{{ t('isolateCover') }}</span>
                 </button>
-              </BarMenu>
+              </AppMenu>
             </div>
             <button
               type="button"
@@ -683,12 +683,12 @@ const showSeek = computed(() => {
               :aria-selected="settings.readingMode === 'scroll'"
               @click="chooseMode('scroll')"
             ><AppIcon :name="modeIcon.scroll" /><span>{{ t('scroll') }}</span></button>
-          </BarMenu>
+          </AppMenu>
         </div>
         <div class="cluster">
           <div class="menu-wrap" @mouseenter="showPopup('direction')" @mouseleave="scheduleHidePopup('direction')">
             <AppButton aria-haspopup="listbox" :aria-expanded="openPopup === 'direction'" :icon="directionIcon[fit.direction]" />
-            <BarMenu v-show="openPopup === 'direction'" placement="up" role="listbox" @mouseenter="showPopup('direction')" @mouseleave="scheduleHidePopup('direction')">
+            <AppMenu v-show="openPopup === 'direction'" placement="up" role="listbox" @mouseenter="showPopup('direction')" @mouseleave="scheduleHidePopup('direction')">
               <button
                 v-for="direction in directions"
                 :key="direction"
@@ -699,11 +699,11 @@ const showSeek = computed(() => {
                 :aria-selected="fit.direction === direction"
                 @click="modeFit().direction = direction"
               ><AppIcon :name="directionIcon[direction]" /><span>{{ t(direction) }}</span></button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <div class="menu-wrap" @mouseenter="showPopup('fit')" @mouseleave="scheduleHidePopup('fit')">
             <AppButton aria-haspopup="listbox" :aria-expanded="openPopup === 'fit'" :icon="fitIcon[activeFit]" />
-            <BarMenu v-show="openPopup === 'fit'" placement="up" role="listbox" @mouseenter="showPopup('fit')" @mouseleave="scheduleHidePopup('fit')">
+            <AppMenu v-show="openPopup === 'fit'" placement="up" role="listbox" @mouseenter="showPopup('fit')" @mouseleave="scheduleHidePopup('fit')">
               <button
                 v-for="fit in fits"
                 :key="fit"
@@ -714,7 +714,7 @@ const showSeek = computed(() => {
                 :aria-selected="activeFit === fit"
                 @click="chooseFit(fit)"
               ><AppIcon :name="fitIcon[fit]" /><span>{{ labelForFit(fit) }}</span></button>
-            </BarMenu>
+            </AppMenu>
           </div>
           <button
             v-if="showFitParam && !editingFitParam"
@@ -748,7 +748,7 @@ const showSeek = computed(() => {
         </template>
       </div>
       <div v-if="thumbnailsOpen" class="thumbs-size">
-        <RangeSlider
+        <AppSlider
           v-model="settings.thumbSize"
           class="thumb-size-slider"
           :min="THUMB_SIZE_MIN"
@@ -1113,7 +1113,7 @@ const showSeek = computed(() => {
   align-items: center;
 }
 
-.bar-menu.up {
+.app-menu.up {
   top: auto;
   left: 50%;
   bottom: 100%;
@@ -1121,7 +1121,7 @@ const showSeek = computed(() => {
   min-width: 72px;
 }
 
-.toolbar .bar-menu button {
+.toolbar .app-menu button {
   width: 100%;
   height: auto;
   padding: var(--control-pad-y) var(--control-pad-x);
@@ -1134,7 +1134,7 @@ const showSeek = computed(() => {
   justify-content: flex-start;
 }
 
-.toolbar .bar-menu button.with-icon {
+.toolbar .app-menu button.with-icon {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -1145,25 +1145,25 @@ const showSeek = computed(() => {
   flex: 0 0 auto;
 }
 
-.toolbar .bar-menu button.on,
-.toolbar .bar-menu button.on:hover {
+.toolbar .app-menu button.on,
+.toolbar .app-menu button.on:hover {
   color: var(--accent);
   font-weight: 600;
 }
 
-.toolbar .bar-menu button.on .key,
-.toolbar .bar-menu button.on:hover .key {
+.toolbar .app-menu button.on .key,
+.toolbar .app-menu button.on:hover .key {
   font-weight: 400;
 }
 
-.toolbar .bar-menu button:hover:not(:disabled),
-.toolbar .bar-menu button.is-hot:not(:disabled) {
+.toolbar .app-menu button:hover:not(:disabled),
+.toolbar .app-menu button.is-hot:not(:disabled) {
   color: var(--chrome-active);
   background: var(--chrome-hover);
 }
 
-.toolbar .bar-menu button.on:hover,
-.toolbar .bar-menu button.on.is-hot {
+.toolbar .app-menu button.on:hover,
+.toolbar .app-menu button.on.is-hot {
   color: var(--accent);
   background: var(--chrome-hover);
 }
@@ -1176,10 +1176,10 @@ const showSeek = computed(() => {
   border-radius: 4px;
 }
 
-.toolbar .bar-menu button,
-.toolbar .bar-menu button:hover,
-.toolbar .bar-menu button.on,
-.toolbar .bar-menu button.is-hot {
+.toolbar .app-menu button,
+.toolbar .app-menu button:hover,
+.toolbar .app-menu button.on,
+.toolbar .app-menu button.is-hot {
   border-radius: 0;
 }
 

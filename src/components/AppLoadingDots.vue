@@ -22,7 +22,7 @@ const widthCss = computed(() =>
 
 <template>
   <span
-    class="loading-dots-bounce"
+    class="app-loading-dots"
     :class="{ 'is-ellipsis': ellipsis }"
     :style="{ width: widthCss }"
     aria-hidden="true"
@@ -32,14 +32,14 @@ const widthCss = computed(() =>
 </template>
 
 <style scoped>
-.loading-dots-bounce {
+.app-loading-dots {
   display: inline-flex;
   flex: none;
   color: inherit;
   line-height: 0;
 }
 
-.loading-dots-bounce.is-ellipsis {
+.app-loading-dots.is-ellipsis {
   align-items: flex-end;
   height: 1em;
   overflow: hidden;
@@ -48,13 +48,13 @@ const widthCss = computed(() =>
   transform: translateY(0.2em);
 }
 
-.loading-dots-bounce:not(.is-ellipsis) {
+.app-loading-dots:not(.is-ellipsis) {
   align-items: center;
   height: auto;
 }
 
-.loading-dots-bounce :deep(.app-icon),
-.loading-dots-bounce :deep(.app-icon svg) {
+.app-loading-dots :deep(.app-icon),
+.app-loading-dots :deep(.app-icon svg) {
   display: block;
   width: 100%;
   height: auto;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-export type RadioGroupOption = {
+export type AppRadioGroupOption = {
   id: string;
   label: string;
 };
@@ -8,7 +8,7 @@ const modelValue = defineModel<string>({ required: true });
 
 withDefaults(
   defineProps<{
-    options: readonly RadioGroupOption[];
+    options: readonly AppRadioGroupOption[];
     ariaLabel?: string;
     disabled?: boolean;
   }>(),
@@ -23,7 +23,7 @@ function select(id: string) {
 
 <template>
   <div
-    class="radio-group"
+    class="app-radio-group"
     :class="{ disabled }"
     role="radiogroup"
     :aria-label="ariaLabel || undefined"
@@ -32,7 +32,7 @@ function select(id: string) {
       v-for="opt in options"
       :key="opt.id"
       type="button"
-      class="radio-group-option"
+      class="app-radio-group-option"
       role="radio"
       :aria-checked="modelValue === opt.id"
       :disabled="disabled"
@@ -45,13 +45,13 @@ function select(id: string) {
 </template>
 
 <style scoped>
-.radio-group {
+.app-radio-group {
   display: inline-flex;
   flex-shrink: 0;
   vertical-align: middle;
 }
 
-button.radio-group-option {
+button.app-radio-group-option {
   position: relative;
   min-width: 0;
   margin-left: -1px;
@@ -65,32 +65,32 @@ button.radio-group-option {
   border-radius: 0;
 }
 
-button.radio-group-option:first-child {
+button.app-radio-group-option:first-child {
   margin-left: 0;
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
-button.radio-group-option:last-child {
+button.app-radio-group-option:last-child {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
-button.radio-group-option:only-child {
+button.app-radio-group-option:only-child {
   border-radius: var(--radius);
 }
 
-button.radio-group-option:hover:not(:disabled),
-button.radio-group-option.on:not(:disabled) {
+button.app-radio-group-option:hover:not(:disabled),
+button.app-radio-group-option.on:not(:disabled) {
   border-color: var(--line);
 }
 
-button.radio-group-option:hover:not(:disabled):not(.on) {
+button.app-radio-group-option:hover:not(:disabled):not(.on) {
   color: var(--accent);
   background: var(--button);
   border-color: var(--line);
 }
 
-button.radio-group-option.on:not(:disabled),
-button.radio-group-option.on:hover:not(:disabled) {
+button.app-radio-group-option.on:not(:disabled),
+button.app-radio-group-option.on:hover:not(:disabled) {
   z-index: 1;
   background: var(--accent);
   color: #fff;

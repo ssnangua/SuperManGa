@@ -70,12 +70,12 @@ import AppSelect, {
 } from "./AppSelect.vue";
 import AppInput from "./AppInput.vue";
 import AppPullFlashButton, { type AppPullFlashDone } from "./AppPullFlashButton.vue";
-import HexColorField from "./HexColorField.vue";
-import PasswordInput from "./PasswordInput.vue";
-import RadioGroup from "./RadioGroup.vue";
+import AppHexColorInput from "./AppHexColorInput.vue";
+import AppPasswordInput from "./AppPasswordInput.vue";
+import AppRadioGroup from "./AppRadioGroup.vue";
 import RuntimeSettingsBlock from "./RuntimeSettingsBlock.vue";
 import AppSuggestInput, { type AppSuggestInputItem } from "./AppSuggestInput.vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppSwitch from "./AppSwitch.vue";
 const { t, locale } = useI18n();
 
 const tencentRegionItems = computed(() =>
@@ -644,7 +644,7 @@ function onProvider(id: string) {
       <template v-if="settings.translation.provider === 'deepl'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("deeplApiKey") }}</span>
-          <PasswordInput v-model="settings.translation.deeplApiKey" />
+          <AppPasswordInput v-model="settings.translation.deeplApiKey" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
@@ -672,7 +672,7 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiApiKey") }}</span>
-          <PasswordInput
+          <AppPasswordInput
             v-model="settings.translation.aiApiKey"
             @change="onAiApiKeyChange"
           />
@@ -703,7 +703,7 @@ function onProvider(id: string) {
       <template v-else-if="settings.translation.provider === 'caiyun'">
         <div class="form-row form-row-label-wide">
           <span>{{ t("caiyunToken") }}</span>
-          <PasswordInput v-model="settings.translation.caiyunToken" />
+          <AppPasswordInput v-model="settings.translation.caiyunToken" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
@@ -714,7 +714,7 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("baiduSecret") }}</span>
-          <PasswordInput v-model="settings.translation.baiduSecret" />
+          <AppPasswordInput v-model="settings.translation.baiduSecret" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
@@ -725,7 +725,7 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("youdaoAppSecret") }}</span>
-          <PasswordInput v-model="settings.translation.youdaoAppSecret" />
+          <AppPasswordInput v-model="settings.translation.youdaoAppSecret" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
@@ -736,7 +736,7 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("tencentSecretKey") }}</span>
-          <PasswordInput v-model="settings.translation.tencentSecretKey" />
+          <AppPasswordInput v-model="settings.translation.tencentSecretKey" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
         <div class="form-row form-row-label-wide">
@@ -758,7 +758,7 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("volcSecretKey") }}</span>
-          <PasswordInput
+          <AppPasswordInput
             v-model="settings.translation.volcSecretKey"
             autocomplete="new-password"
           />
@@ -787,7 +787,7 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aliyunAccessKeySecret") }}</span>
-          <PasswordInput v-model="settings.translation.aliyunAccessKeySecret" />
+          <AppPasswordInput v-model="settings.translation.aliyunAccessKeySecret" />
         </div>
         <p class="settings-hint">{{ secretStorageHint }}</p>
       </template>
@@ -839,7 +839,7 @@ function onProvider(id: string) {
             />
             <label class="text-style-switch">
               <span>{{ t("textAutoFontSize") }}</span>
-              <SwitchToggle v-model="settings.translation.textAutoFontSize" />
+              <AppSwitch v-model="settings.translation.textAutoFontSize" />
             </label>
           </div>
         </div>
@@ -847,7 +847,7 @@ function onProvider(id: string) {
       <div class="settings-row">
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textDirection") }}</span>
-          <RadioGroup
+          <AppRadioGroup
             v-model="textDirectionModel"
             :options="textDirectionOptions"
             :aria-label="t('textDirection')"
@@ -857,7 +857,7 @@ function onProvider(id: string) {
       <div class="settings-row">
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textAlign") }}</span>
-          <RadioGroup
+          <AppRadioGroup
             v-model="textAlignModel"
             :options="textAlignOptions"
             :aria-label="t('textAlign')"
@@ -879,13 +879,13 @@ function onProvider(id: string) {
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textColor") }}</span>
           <div class="text-style-controls">
-            <HexColorField
+            <AppHexColorInput
               v-if="!settings.translation.textAutoColor"
               v-model="settings.translation.textColor"
             />
             <label class="text-style-switch">
               <span>{{ t("textAutoColor") }}</span>
-              <SwitchToggle v-model="settings.translation.textAutoColor" />
+              <AppSwitch v-model="settings.translation.textAutoColor" />
             </label>
           </div>
         </div>
@@ -893,7 +893,7 @@ function onProvider(id: string) {
       <div class="settings-row">
         <div class="settings-row-main">
           <span class="settings-label">{{ t("textStroke") }}</span>
-          <SwitchToggle v-model="settings.translation.textStrokeEnabled" />
+          <AppSwitch v-model="settings.translation.textStrokeEnabled" />
         </div>
       </div>
       <div v-if="settings.translation.textStrokeEnabled" class="settings-row">
@@ -909,7 +909,7 @@ function onProvider(id: string) {
             />
             <label class="text-style-switch">
               <span>{{ t("textStrokeAutoScale") }}</span>
-              <SwitchToggle v-model="settings.translation.textStrokeAutoScale" />
+              <AppSwitch v-model="settings.translation.textStrokeAutoScale" />
             </label>
           </div>
         </div>
@@ -919,7 +919,7 @@ function onProvider(id: string) {
     <div class="settings-body neural-settings">
       <div class="form-row">
         <span>{{ t("bookPreTranslate") }}</span>
-        <SwitchToggle
+        <AppSwitch
           v-model="settings.translation.bookPreTranslate"
           class="neural-switch"
           :aria-label="t('bookPreTranslate')"

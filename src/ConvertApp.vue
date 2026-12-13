@@ -11,8 +11,8 @@ import AppInput from "./components/AppInput.vue";
 import AppModal from "./components/AppModal.vue";
 import AppIcon from "./components/AppIcon.vue";
 import PasswordBookDialog from "./components/PasswordBookDialog.vue";
-import PasswordInput from "./components/PasswordInput.vue";
-import SwitchToggle from "./components/SwitchToggle.vue";
+import AppPasswordInput from "./components/AppPasswordInput.vue";
+import AppSwitch from "./components/AppSwitch.vue";
 import { APP_UI_SYNC_EVENT, type AppUiSync } from "./lib/appLog";
 import { getReaderStorePath } from "./lib/cacheDir";
 import {
@@ -100,7 +100,7 @@ const passwordOpen = ref(false);
 const passwordWrong = ref(false);
 const passwordValue = ref("");
 const addToPasswordBook = ref(false);
-const passwordInput = ref<InstanceType<typeof PasswordInput> | null>(null);
+const passwordInput = ref<InstanceType<typeof AppPasswordInput> | null>(null);
 let passwordResolve: ((value: { password: string; addToPasswordBook: boolean } | null) => void) | null =
   null;
 const passwordBookStatus = ref<{ id: number; text: string } | null>(null);
@@ -845,7 +845,7 @@ onBeforeUnmount(() => {
           {{ t("settings") }}
         </AppButton>
         <label class="convert-always-on-top">
-          <SwitchToggle v-model="alwaysOnTop" size="sm" :aria-label="t('convertAlwaysOnTop')" />
+          <AppSwitch v-model="alwaysOnTop" size="sm" :aria-label="t('convertAlwaysOnTop')" />
           <span>{{ t("convertAlwaysOnTop") }}</span>
         </label>
       </div>
@@ -886,7 +886,7 @@ onBeforeUnmount(() => {
                 >
                   {{ t("passwordBookManage") }}
                 </AppButton>
-                <SwitchToggle v-model="passwordBookEnabled" :disabled="controlsDisabled" />
+                <AppSwitch v-model="passwordBookEnabled" :disabled="controlsDisabled" />
               </div>
             </div>
             <p class="settings-hint">{{ t("passwordBookEnabledHint") }}</p>
@@ -896,7 +896,7 @@ onBeforeUnmount(() => {
           <div class="settings-row">
             <div class="settings-row-main">
               <span class="settings-label">{{ t("pdfRasterize") }}</span>
-              <SwitchToggle v-model="pdfRasterize" :disabled="controlsDisabled" />
+              <AppSwitch v-model="pdfRasterize" :disabled="controlsDisabled" />
             </div>
             <p class="settings-hint settings-hint-preline">{{ t("pdfRasterizeHint") }}</p>
           </div>
@@ -917,7 +917,7 @@ onBeforeUnmount(() => {
                   autocomplete="off"
                   :spellcheck="false"
                 />
-                <SwitchToggle v-model="encryptEnabled" :disabled="controlsDisabled" />
+                <AppSwitch v-model="encryptEnabled" :disabled="controlsDisabled" />
               </div>
             </div>
           </div>
@@ -926,7 +926,7 @@ onBeforeUnmount(() => {
           <div class="settings-row">
             <div class="settings-row-main">
               <span class="settings-label">{{ t("convertDeleteSource") }}</span>
-              <SwitchToggle v-model="deleteSource" :disabled="controlsDisabled" />
+              <AppSwitch v-model="deleteSource" :disabled="controlsDisabled" />
             </div>
           </div>
         </div>
@@ -949,7 +949,7 @@ onBeforeUnmount(() => {
       panel-class="file-password-dialog"
       @update:model-value="(open) => { if (!open) cancelPassword(); }"
     >
-      <PasswordInput
+      <AppPasswordInput
         ref="passwordInput"
         v-model="passwordValue"
         :placeholder="passwordWrong ? t('filePasswordWrong') : t('filePasswordPlaceholder')"
@@ -959,7 +959,7 @@ onBeforeUnmount(() => {
       <template #footer>
         <div class="app-modal-actions">
           <label v-if="passwordBookEnabled" class="file-password-add-book">
-            <SwitchToggle
+            <AppSwitch
               v-model="addToPasswordBook"
               size="sm"
               :aria-label="t('passwordBookAddOnOpen')"

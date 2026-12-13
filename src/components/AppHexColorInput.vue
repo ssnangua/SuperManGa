@@ -239,11 +239,11 @@ const thumbStyle = computed(() => ({
 </script>
 
 <template>
-  <div class="hex-color-field">
+  <div class="app-hex-color-input">
     <button
       ref="swatchRef"
       type="button"
-      class="hex-color-swatch"
+      class="app-hex-color-swatch"
       :style="{ backgroundColor: hex }"
       :aria-expanded="open"
       aria-label="HEX"
@@ -251,7 +251,7 @@ const thumbStyle = computed(() => ({
     />
     <AppInput
       v-model="draft"
-      class="hex-color-text"
+      class="app-hex-color-text"
       type="text"
       :spellcheck="false"
       maxlength="7"
@@ -263,24 +263,24 @@ const thumbStyle = computed(() => ({
       <div
         v-if="open"
         ref="popoverRef"
-        class="hex-picker"
+        class="app-hex-picker"
         :style="popoverStyle"
         role="dialog"
         aria-label="HEX"
       >
         <div
           ref="boardRef"
-          class="hex-picker-board"
+          class="app-hex-picker-board"
           :style="{ '--hue': hueColor }"
           @pointerdown="onBoardPointerDown"
           @pointermove="onBoardPointerMove"
           @pointerup="onBoardPointerUp"
           @pointercancel="onBoardPointerUp"
         >
-          <span class="hex-picker-thumb" :style="thumbStyle" />
+          <span class="app-hex-picker-thumb" :style="thumbStyle" />
         </div>
         <input
-          class="hex-picker-hue"
+          class="app-hex-picker-hue"
           type="range"
           min="0"
           max="360"
@@ -291,7 +291,7 @@ const thumbStyle = computed(() => ({
         />
         <AppInput
           v-model="draft"
-          class="hex-picker-hex"
+          class="app-hex-picker-hex"
           type="text"
           :spellcheck="false"
           maxlength="7"
@@ -306,13 +306,13 @@ const thumbStyle = computed(() => ({
 
 <style scoped>
 /* Joined swatch + hex input (local mirror of AppInput prepend join). */
-.hex-color-field {
+.app-hex-color-input {
   display: inline-flex;
   align-items: stretch;
   flex: none;
 }
 
-.hex-color-field :deep(.hex-color-text) {
+.app-hex-color-input :deep(.app-hex-color-text) {
   width: 96px;
   font-variant-numeric: tabular-nums;
   text-transform: uppercase;
@@ -322,12 +322,12 @@ const thumbStyle = computed(() => ({
   border-bottom-left-radius: 0;
 }
 
-.hex-color-field :deep(.hex-color-text:focus),
-.hex-color-field :deep(.hex-color-text:focus-visible) {
+.app-hex-color-input :deep(.app-hex-color-text:focus),
+.app-hex-color-input :deep(.app-hex-color-text:focus-visible) {
   z-index: 1;
 }
 
-.hex-color-swatch {
+.app-hex-color-swatch {
   position: relative;
   z-index: 0;
   display: block;
@@ -348,20 +348,20 @@ const thumbStyle = computed(() => ({
   cursor: pointer;
 }
 
-.hex-color-swatch:hover:not(:disabled) {
+.app-hex-color-swatch:hover:not(:disabled) {
   color: inherit;
   border-color: var(--accent);
   z-index: 1;
 }
 
-.hex-color-field:has(:deep(.hex-color-text:focus)) .hex-color-swatch,
-.hex-color-field:has(:deep(.hex-color-text:focus-visible)) .hex-color-swatch,
-.hex-color-field:has(:deep(.hex-color-text:focus)) .hex-color-swatch:hover:not(:disabled),
-.hex-color-field:has(:deep(.hex-color-text:focus-visible)) .hex-color-swatch:hover:not(:disabled) {
+.app-hex-color-input:has(:deep(.app-hex-color-text:focus)) .app-hex-color-swatch,
+.app-hex-color-input:has(:deep(.app-hex-color-text:focus-visible)) .app-hex-color-swatch,
+.app-hex-color-input:has(:deep(.app-hex-color-text:focus)) .app-hex-color-swatch:hover:not(:disabled),
+.app-hex-color-input:has(:deep(.app-hex-color-text:focus-visible)) .app-hex-color-swatch:hover:not(:disabled) {
   border-right-color: transparent;
 }
 
-.hex-picker {
+.app-hex-picker {
   position: fixed;
   z-index: var(--z-popover);
   box-sizing: border-box;
@@ -374,7 +374,7 @@ const thumbStyle = computed(() => ({
   color: var(--ink);
 }
 
-.hex-picker-board {
+.app-hex-picker-board {
   position: relative;
   width: 100%;
   height: 140px;
@@ -386,7 +386,7 @@ const thumbStyle = computed(() => ({
   touch-action: none;
 }
 
-.hex-picker-thumb {
+.app-hex-picker-thumb {
   position: absolute;
   width: 12px;
   height: 12px;
@@ -397,7 +397,7 @@ const thumbStyle = computed(() => ({
   pointer-events: none;
 }
 
-.hex-picker-hue {
+.app-hex-picker-hue {
   width: 100%;
   margin: 10px 0 8px;
   height: 12px;
@@ -418,7 +418,7 @@ const thumbStyle = computed(() => ({
   cursor: pointer;
 }
 
-.hex-picker-hue::-webkit-slider-thumb {
+.app-hex-picker-hue::-webkit-slider-thumb {
   appearance: none;
   width: 14px;
   height: 14px;
@@ -428,7 +428,7 @@ const thumbStyle = computed(() => ({
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
 
-.hex-picker :deep(.hex-picker-hex) {
+.app-hex-picker :deep(.app-hex-picker-hex) {
   width: 100%;
   box-sizing: border-box;
   font-variant-numeric: tabular-nums;

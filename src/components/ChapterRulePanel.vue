@@ -15,7 +15,7 @@ import { hideAppTip, showAppTip } from "../lib/appTip";
 import AppButton from "./AppButton.vue";
 import AppModal from "./AppModal.vue";
 import AppIcon from "./AppIcon.vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppSwitch from "./AppSwitch.vue";
 import ChapterRuleExampleTag from "./ChapterRuleExampleTag.vue";
 import ChapterRuleEditDialog, {
   type ChapterRuleEditPayload,
@@ -281,7 +281,7 @@ function moveRule(fromIndex: number, toIndex: number) {
             <tr v-for="item in rowsWithPreview" :key="item.rule.id">
               <td class="cell-check">
                 <div class="cell-check-inner">
-                  <SwitchToggle
+                  <AppSwitch
                     :model-value="item.rule.enabled"
                     size="sm"
                     :aria-label="t('chapterRuleEnable')"

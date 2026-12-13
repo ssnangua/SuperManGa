@@ -13,27 +13,27 @@ withDefaults(
 
 <template>
   <label
-    class="switch-toggle"
+    class="app-switch"
     :class="{
-      'switch-toggle--sm': size === 'sm',
-      'switch-toggle--disabled': disabled,
+      'app-switch--sm': size === 'sm',
+      'app-switch--disabled': disabled,
     }"
   >
     <input
       v-model="modelValue"
-      class="switch-toggle-input"
+      class="app-switch-input"
       type="checkbox"
       role="switch"
       :disabled="disabled"
       :aria-checked="modelValue"
       :aria-label="ariaLabel || undefined"
     />
-    <span class="switch-toggle-track" aria-hidden="true" />
+    <span class="app-switch-track" aria-hidden="true" />
   </label>
 </template>
 
 <style scoped>
-.switch-toggle {
+.app-switch {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
@@ -41,19 +41,19 @@ withDefaults(
   justify-self: start;
 }
 
-.switch-toggle--disabled {
+.app-switch--disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
-.switch-toggle-input {
+.app-switch-input {
   position: absolute;
   opacity: 0;
   width: 0;
   height: 0;
 }
 
-.switch-toggle-track {
+.app-switch-track {
   width: 40px;
   height: 22px;
   border-radius: 11px;
@@ -62,7 +62,7 @@ withDefaults(
   position: relative;
 }
 
-.switch-toggle-track::after {
+.app-switch-track::after {
   content: "";
   position: absolute;
   top: 3px;
@@ -75,28 +75,28 @@ withDefaults(
   transition: transform 0.18s ease;
 }
 
-.switch-toggle-input:checked + .switch-toggle-track {
+.app-switch-input:checked + .app-switch-track {
   background: var(--accent);
 }
 
-.switch-toggle-input:checked + .switch-toggle-track::after {
+.app-switch-input:checked + .app-switch-track::after {
   transform: translateX(18px);
 }
 
-.switch-toggle--sm .switch-toggle-track {
+.app-switch--sm .app-switch-track {
   width: 32px;
   height: 18px;
   border-radius: 9px;
 }
 
-.switch-toggle--sm .switch-toggle-track::after {
+.app-switch--sm .app-switch-track::after {
   top: 3px;
   left: 3px;
   width: 12px;
   height: 12px;
 }
 
-.switch-toggle--sm .switch-toggle-input:checked + .switch-toggle-track::after {
+.app-switch--sm .app-switch-input:checked + .app-switch-track::after {
   transform: translateX(14px);
 }
 </style>

@@ -9,8 +9,8 @@ import {
 } from "../reader";
 import AppButton from "./AppButton.vue";
 import AppModal from "./AppModal.vue";
-import PasswordInput from "./PasswordInput.vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppPasswordInput from "./AppPasswordInput.vue";
+import AppSwitch from "./AppSwitch.vue";
 
 const { t } = useI18n();
 const SHOW_PASSWORD_KEY = "supermanga.filePromptShowPassword";
@@ -24,7 +24,7 @@ const open = computed({
 
 const password = ref("");
 const addToPasswordBook = ref(false);
-const passwordInput = ref<InstanceType<typeof PasswordInput> | null>(null);
+const passwordInput = ref<InstanceType<typeof AppPasswordInput> | null>(null);
 
 const placeholder = computed(() =>
   filePasswordPrompt.value?.wrong ? t("filePasswordWrong") : t("filePasswordPlaceholder"),
@@ -68,7 +68,7 @@ function onKeydown(event: KeyboardEvent) {
     max-width="440px"
     panel-class="file-password-dialog"
   >
-    <PasswordInput
+    <AppPasswordInput
       ref="passwordInput"
       v-model="password"
       :placeholder="placeholder"
@@ -78,7 +78,7 @@ function onKeydown(event: KeyboardEvent) {
     <template #footer>
       <div class="app-modal-actions">
         <label v-if="settings.passwordBookEnabled" class="file-password-add-book">
-          <SwitchToggle v-model="addToPasswordBook" size="sm" :aria-label="t('passwordBookAddOnOpen')" />
+          <AppSwitch v-model="addToPasswordBook" size="sm" :aria-label="t('passwordBookAddOnOpen')" />
           <span>{{ t("passwordBookAddOnOpen") }}</span>
         </label>
         <div class="app-modal-actions-end">

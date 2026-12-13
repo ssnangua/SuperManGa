@@ -225,22 +225,22 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="scrollEl" class="virtualGrid-scroll" @scroll="onScroll">
+  <div ref="scrollEl" class="app-virtual-grid-scroll" @scroll="onScroll">
     <div
-      class="virtualGrid-spacer"
+      class="app-virtual-grid-spacer"
       :style="{
         height: `${totalHeight}px`,
         width: `${gridWidth}px`,
       }"
     >
       <div
-        class="virtualGrid-run"
+        class="app-virtual-grid-run"
         :style="{ transform: `translateY(${virtualWindow.offsetY}px)` }"
       >
         <div
           v-for="index in virtualWindow.indices"
           :key="resolveKey(index)"
-          class="virtualGrid-cell"
+          class="app-virtual-grid-cell"
           :data-index="index"
           :style="cellStyle(index)"
         >
@@ -252,7 +252,7 @@ defineExpose({
 </template>
 
 <style scoped>
-.virtualGrid-scroll {
+.app-virtual-grid-scroll {
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
@@ -260,19 +260,19 @@ defineExpose({
   min-height: 0;
 }
 
-.virtualGrid-spacer {
+.app-virtual-grid-spacer {
   position: relative;
   margin-inline: auto;
 }
 
-.virtualGrid-run {
+.app-virtual-grid-run {
   position: absolute;
   left: 0;
   top: 0;
   right: 0;
 }
 
-.virtualGrid-cell {
+.app-virtual-grid-cell {
   position: absolute;
   box-sizing: border-box;
 }

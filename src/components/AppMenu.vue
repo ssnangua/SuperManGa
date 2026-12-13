@@ -10,14 +10,14 @@ withDefaults(
 </script>
 
 <template>
-  <div class="bar-menu" :class="{ sub, up: placement === 'up' }" :role="role">
+  <div class="app-menu" :class="{ sub, up: placement === 'up' }" :role="role">
     <slot />
   </div>
 </template>
 
 <style>
 /* Unscoped: styles :slotted menu rows from TitleBar/Toolbar parents. */
-.bar-menu {
+.app-menu {
   position: absolute;
   top: 100%;
   left: 0;
@@ -32,13 +32,13 @@ withDefaults(
   box-shadow: var(--popup-shadow);
 }
 
-.bar-menu.sub {
+.app-menu.sub {
   top: -5px;
   left: 100%;
   z-index: calc(var(--z-menu) + 1);
 }
 
-.bar-menu.sub::before {
+.app-menu.sub::before {
   content: "";
   position: absolute;
   top: 0;
@@ -47,32 +47,32 @@ withDefaults(
   width: 8px;
 }
 
-.bar-menu.sub.flip {
+.app-menu.sub.flip {
   left: auto;
   right: 100%;
 }
 
-.bar-menu.sub.flip::before {
+.app-menu.sub.flip::before {
   left: auto;
   right: -8px;
 }
 
-.bar-menu.is-clamped:not(:has(.bar-menu)):not(.history-menu) {
+.app-menu.is-clamped:not(:has(.app-menu)):not(.history-menu) {
   overflow-x: hidden;
   overflow-y: auto;
 }
 
-.bar-menu.history-menu {
+.app-menu.history-menu {
   display: flex;
   flex-direction: column;
   padding-top: 0;
 }
 
-.bar-menu.history-menu .history-foot .sep {
+.app-menu.history-menu .history-foot .sep {
   margin-top: 0;
 }
 
-.bar-menu.history-menu .history-list {
+.app-menu.history-menu .history-list {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -81,7 +81,7 @@ withDefaults(
   overflow-y: auto;
 }
 
-.bar-menu.history-menu .history-foot {
+.app-menu.history-menu .history-foot {
   flex: none;
 }
 
@@ -89,7 +89,7 @@ withDefaults(
   position: relative;
 }
 
-.bar-menu button {
+.app-menu button {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -104,7 +104,7 @@ withDefaults(
   white-space: nowrap;
 }
 
-.bar-menu button > .label {
+.app-menu button > .label {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -112,36 +112,36 @@ withDefaults(
   line-height: 1;
 }
 
-.bar-menu button > .label.menu-current {
+.app-menu button > .label.menu-current {
   display: inline-flex;
   align-items: center;
 }
 
-.bar-menu .menu-current-prefix {
+.app-menu .menu-current-prefix {
   font-weight: 600;
 }
 
-.bar-menu .lang-flag {
+.app-menu .lang-flag {
   --flag-w: 16px;
 }
 
-.bar-menu .menu-current .lang-flag,
-.bar-menu .menu-current .menu-lang-icon {
+.app-menu .menu-current .lang-flag,
+.app-menu .menu-current .menu-lang-icon {
   margin-right: 6px;
 }
 
-.bar-menu .menu-lang-icon,
-.bar-menu .menu-lang-icon.app-icon {
+.app-menu .menu-lang-icon,
+.app-menu .menu-lang-icon.app-icon {
   --icon-size: 14px;
   flex: none;
 }
 
-.bar-menu.is-clamped button {
+.app-menu.is-clamped button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.bar-menu button .key {
+.app-menu button .key {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -152,22 +152,22 @@ withDefaults(
   line-height: 1;
 }
 
-.bar-menu button .key .app-icon,
-.bar-menu button > .menu-ico,
-.bar-menu button > .mark,
-.bar-menu button > .app-icon,
-.bar-menu button .mark .app-icon {
+.app-menu button .key .app-icon,
+.app-menu button > .menu-ico,
+.app-menu button > .mark,
+.app-menu button > .app-icon,
+.app-menu button .mark .app-icon {
   --icon-size: 14px;
   flex: 0 0 14px;
   width: 14px;
   height: 14px;
 }
 
-.bar-menu button.choice {
+.app-menu button.choice {
   justify-content: flex-start;
 }
 
-.bar-menu.bar-menu-rich {
+.app-menu.app-menu-rich {
   /* Size to content; only cap width. A large min-width left empty space
      on short provider rows (OCR engine rows still grow via tags/copy). */
   width: max-content;
@@ -175,7 +175,7 @@ withDefaults(
   padding: 4px;
 }
 
-.bar-menu button.choice-rich {
+.app-menu button.choice-rich {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
@@ -183,49 +183,49 @@ withDefaults(
   line-height: 1.4;
 }
 
-.bar-menu button.choice-rich > .mark {
+.app-menu button.choice-rich > .mark {
   margin-top: 2px;
 }
 
-.bar-menu button.choice-rich.on .app-select-option-row-desc {
+.app-menu button.choice-rich.on .app-select-option-row-desc {
   color: color-mix(in srgb, var(--accent) 72%, transparent);
 }
 
-.bar-menu button .mark {
+.app-menu button .mark {
   color: var(--accent);
 }
 
-.bar-menu button:hover:not(:disabled),
-.bar-menu button.is-hot:not(:disabled) {
+.app-menu button:hover:not(:disabled),
+.app-menu button.is-hot:not(:disabled) {
   color: var(--chrome-active);
   background: var(--chrome-hover);
 }
 
-.bar-menu button {
+.app-menu button {
   transition: none;
 }
 
-.menubar .bar-menu button.on:not(:disabled),
-.menubar .bar-menu button.on:hover:not(:disabled),
-.menubar .bar-menu button.on.is-hot:not(:disabled) {
+.menubar .app-menu button.on:not(:disabled),
+.menubar .app-menu button.on:hover:not(:disabled),
+.menubar .app-menu button.on.is-hot:not(:disabled) {
   color: var(--accent);
   font-weight: 600;
 }
 
-.menubar .bar-menu button.on .key,
-.menubar .bar-menu button.on:hover .key,
-.menubar .bar-menu button.on.is-hot .key {
+.menubar .app-menu button.on .key,
+.menubar .app-menu button.on:hover .key,
+.menubar .app-menu button.on.is-hot .key {
   font-weight: 400;
 }
 
-.bar-menu button:disabled {
+.app-menu button:disabled {
   opacity: 0.38;
   cursor: default;
   background: transparent;
   color: inherit;
 }
 
-.bar-menu .sep {
+.app-menu .sep {
   height: 1px;
   margin: 4px 8px;
   background: var(--line);

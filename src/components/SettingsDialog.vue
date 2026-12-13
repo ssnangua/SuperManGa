@@ -42,13 +42,13 @@ import {
 } from "../reader";
 import AppCheckbox from "./AppCheckbox.vue";
 import AppModal from "./AppModal.vue";
-import HexColorField from "./HexColorField.vue";
+import AppHexColorInput from "./AppHexColorInput.vue";
 import AppIcon from "./AppIcon.vue";
 import NeuralSettingsPanel from "./NeuralSettingsPanel.vue";
 import PasswordBookDialog from "./PasswordBookDialog.vue";
 import ProxySettingsPanel from "./ProxySettingsPanel.vue";
-import RadioGroup from "./RadioGroup.vue";
-import SwitchToggle from "./SwitchToggle.vue";
+import AppRadioGroup from "./AppRadioGroup.vue";
+import AppSwitch from "./AppSwitch.vue";
 import TranslationSettingsPanel from "./TranslationSettingsPanel.vue";
 import AppButton from "./AppButton.vue";
 import AppInput from "./AppInput.vue";
@@ -456,14 +456,14 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("autoLoadHistory") }}</span>
-                <SwitchToggle v-model="settings.autoLoadHistory" />
+                <AppSwitch v-model="settings.autoLoadHistory" />
               </div>
               <p class="settings-hint">{{ t("autoLoadHistoryHint") }}</p>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("syncCurrentFile") }}</span>
-                <SwitchToggle v-model="settings.syncCurrentFile" />
+                <AppSwitch v-model="settings.syncCurrentFile" />
               </div>
               <p class="settings-hint">{{ t("syncCurrentFileHint") }}</p>
             </div>
@@ -484,14 +484,14 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("readSubfolder") }}</span>
-                <SwitchToggle v-model="settings.readSubfolder" />
+                <AppSwitch v-model="settings.readSubfolder" />
               </div>
               <p class="settings-hint">{{ t("readSubfolderHint") }}</p>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("pdfRasterize") }}</span>
-                <SwitchToggle v-model="settings.pdfRasterize" />
+                <AppSwitch v-model="settings.pdfRasterize" />
               </div>
               <p class="settings-hint settings-hint-preline">{{ t("pdfRasterizeHint") }}</p>
             </div>
@@ -508,7 +508,7 @@ async function applyAssociations() {
                   >
                     {{ t("passwordBookManage") }}
                   </AppButton>
-                  <SwitchToggle v-model="settings.passwordBookEnabled" />
+                  <AppSwitch v-model="settings.passwordBookEnabled" />
                 </div>
               </div>
               <p class="settings-hint">{{ t("passwordBookEnabledHint") }}</p>
@@ -606,7 +606,7 @@ async function applyAssociations() {
                     </span>
                     <template v-else>{{ t("fetchDataManifest") }}</template>
                   </AppButton>
-                  <SwitchToggle v-model="settings.fetchDataManifestOnStartup" />
+                  <AppSwitch v-model="settings.fetchDataManifestOnStartup" />
                 </div>
               </div>
               <p class="settings-hint">{{ t("fetchDataManifestOnStartupHint") }}</p>
@@ -626,7 +626,7 @@ async function applyAssociations() {
                     </span>
                     <template v-else>{{ t("checkForUpdates") }}</template>
                   </AppButton>
-                  <SwitchToggle v-model="settings.checkUpdateOnStartup" />
+                  <AppSwitch v-model="settings.checkUpdateOnStartup" />
                 </div>
               </div>
             </div>
@@ -638,7 +638,7 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("backgroundColor") }}</span>
-                <HexColorField v-model="settings.backgroundColor" />
+                <AppHexColorInput v-model="settings.backgroundColor" />
               </div>
             </div>
             <div class="settings-row">
@@ -682,14 +682,14 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("showScrollbar") }}</span>
-                <SwitchToggle v-model="settings.showScrollbar" />
+                <AppSwitch v-model="settings.showScrollbar" />
               </div>
               <p class="settings-hint">{{ t("showScrollbarHint") }}</p>
             </div>
             <div v-if="settings.showScrollbar" class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("scrollTrack") }}</span>
-                <RadioGroup
+                <AppRadioGroup
                   v-model="settings.scrollTrack"
                   :options="scrollTrackOptions"
                   :aria-label="t('scrollTrack')"
@@ -700,7 +700,7 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("smoothScroll") }}</span>
-                <SwitchToggle v-model="settings.smoothScroll" />
+                <AppSwitch v-model="settings.smoothScroll" />
               </div>
               <p class="settings-hint">{{ t("smoothScrollHint") }}</p>
             </div>
@@ -726,7 +726,7 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("playScrollMode") }}</span>
-                <RadioGroup
+                <AppRadioGroup
                   v-model="settings.playScrollMode"
                   :options="playScrollModeOptions"
                   :aria-label="t('playScrollMode')"
@@ -754,7 +754,7 @@ async function applyAssociations() {
                       max="2000"
                      />
                   </span>
-                  <RadioGroup
+                  <AppRadioGroup
                     v-model="settings.playIntervalStepMode"
                     :options="playIntervalStepModeOptions"
                     :aria-label="t('playStep')"
@@ -807,14 +807,14 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("spreadEqualHeight") }}</span>
-                <SwitchToggle v-model="settings.spreadEqualHeight" />
+                <AppSwitch v-model="settings.spreadEqualHeight" />
               </div>
               <p class="settings-hint">{{ t("spreadEqualHeightHint") }}</p>
             </div>
             <div v-if="!settings.spreadEqualHeight" class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("spreadAlign") }}</span>
-                <RadioGroup
+                <AppRadioGroup
                   v-model="settings.spreadAlign"
                   :options="spreadAlignOptions"
                   :aria-label="t('spreadAlign')"
@@ -832,14 +832,14 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("showSeek") }}</span>
-                <SwitchToggle v-model="settings.minimalistShowSeek" />
+                <AppSwitch v-model="settings.minimalistShowSeek" />
               </div>
               <p class="settings-hint">{{ t("showSeekHint") }}</p>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("showPageNum") }}</span>
-                <SwitchToggle v-model="settings.minimalistShowPage" />
+                <AppSwitch v-model="settings.minimalistShowPage" />
               </div>
               <p class="settings-hint">{{ t("showPageHint") }}</p>
             </div>
@@ -853,21 +853,21 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("showSeek") }}</span>
-                <SwitchToggle v-model="settings.fullscreenShowSeek" />
+                <AppSwitch v-model="settings.fullscreenShowSeek" />
               </div>
               <p class="settings-hint">{{ t("showSeekHint") }}</p>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("showPageNum") }}</span>
-                <SwitchToggle v-model="settings.fullscreenShowPage" />
+                <AppSwitch v-model="settings.fullscreenShowPage" />
               </div>
               <p class="settings-hint">{{ t("showPageHint") }}</p>
             </div>
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("showClock") }}</span>
-                <SwitchToggle v-model="settings.fullscreenShowTime" />
+                <AppSwitch v-model="settings.fullscreenShowTime" />
               </div>
               <p class="settings-hint">{{ t("showClockHint") }}</p>
             </div>
@@ -893,7 +893,7 @@ async function applyAssociations() {
             <div class="settings-row">
               <div class="settings-row-main">
                 <span class="settings-label">{{ t("contextMenuAdd") }}</span>
-                <SwitchToggle v-model="contextMenuOn" />
+                <AppSwitch v-model="contextMenuOn" />
               </div>
               <p class="settings-hint">{{ t("contextMenuHint") }}</p>
             </div>
@@ -1363,7 +1363,7 @@ button.app-tab.on:not(:disabled) {
 
 .app-modal-panel .form-row > button,
 .app-modal-panel .form-row > .action-with-size,
-.app-modal-panel .form-row > .switch-toggle {
+.app-modal-panel .form-row > .app-switch {
   width: auto;
   min-width: 0;
   justify-self: end;

@@ -8,7 +8,7 @@ import {
   updateUi,
 } from "../lib/updateCheck";
 import AppModal from "./AppModal.vue";
-import LoadingDotsBounce from "./LoadingDotsBounce.vue";
+import AppLoadingDots from "./AppLoadingDots.vue";
 import AppButton from "./AppButton.vue";
 
 const { t } = useI18n();
@@ -55,7 +55,7 @@ async function goDownload() {
   >
     <p class="update-checking-text">
       <span>{{ t("updateChecking") }}</span>
-      <LoadingDotsBounce />
+      <AppLoadingDots />
     </p>
   </AppModal>
 

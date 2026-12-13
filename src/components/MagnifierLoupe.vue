@@ -15,7 +15,7 @@ import { comic, magnifierOn, pageIndex, scrollOffset, settings, splitDoublePages
 
 /** Chrome / menus that can sit above the stage (windowed dropdowns or overlay panels). */
 const CHROME_HIT =
-  ".menubar, .dock, .sidebar-pane, .resizer, .overlay-sb, .bar-menu";
+  ".menubar, .dock, .sidebar-pane, .resizer, .overlay-sb, .app-menu";
 
 const LOUPE_SIZE = 200;
 const ZOOM = 2;

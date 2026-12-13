@@ -536,10 +536,10 @@ defineExpose({
 <template>
   <div
     ref="scrollEl"
-    class="virtualList-scroll"
+    class="app-virtual-list-scroll"
     :class="{
-      'virtualList-scroll--external': useExternalScroll,
-      'virtualList-scroll--arrowNav': arrowNav,
+      'app-virtual-list-scroll--external': useExternalScroll,
+      'app-virtual-list-scroll--arrowNav': arrowNav,
     }"
     :tabindex="arrowNav && itemCount > 0 ? 0 : undefined"
     :role="arrowNav ? 'listbox' : undefined"
@@ -551,19 +551,19 @@ defineExpose({
   >
     <div
       ref="listRootEl"
-      class="virtualList-root"
+      class="app-virtual-list-root"
       :style="{ height: `${totalHeight}px` }"
     >
       <div
-        class="virtualList-run"
+        class="app-virtual-list-run"
         :style="{ transform: `translateY(${virtualWindow.offsetY}px)` }"
       >
         <div
           v-for="index in virtualWindow.indices"
           :id="arrowNav ? optionId(index) : undefined"
           :key="resolveKey(index)"
-          class="virtualList-row"
-          :class="{ 'virtualList-row--cursor': arrowNav && index === cursorIndex }"
+          class="app-virtual-list-row"
+          :class="{ 'app-virtual-list-row--cursor': arrowNav && index === cursorIndex }"
           :style="{ height: `${rowStride}px` }"
           :role="arrowNav ? 'option' : undefined"
           :aria-selected="arrowNav ? index === cursorIndex : undefined"
@@ -578,25 +578,25 @@ defineExpose({
 </template>
 
 <style scoped>
-.virtualList-scroll {
+.app-virtual-list-scroll {
   overflow: auto;
   min-height: 0;
   flex: 1;
   width: 100%;
 }
 
-.virtualList-scroll--external {
+.app-virtual-list-scroll--external {
   overflow: hidden;
   flex: none;
   min-height: 0;
 }
 
-.virtualList-root {
+.app-virtual-list-root {
   position: relative;
   width: 100%;
 }
 
-.virtualList-run {
+.app-virtual-list-run {
   position: absolute;
   left: 0;
   right: 0;
@@ -605,22 +605,22 @@ defineExpose({
   flex-direction: column;
 }
 
-.virtualList-row {
+.app-virtual-list-row {
   flex-shrink: 0;
   box-sizing: border-box;
 }
 
-.virtualList-scroll--arrowNav:focus,
-.virtualList-scroll--arrowNav:focus-visible {
+.app-virtual-list-scroll--arrowNav:focus,
+.app-virtual-list-scroll--arrowNav:focus-visible {
   outline: none;
 }
 
-.virtualList-scroll--arrowNav :deep(button:focus),
-.virtualList-scroll--arrowNav :deep(button:focus-visible) {
+.app-virtual-list-scroll--arrowNav :deep(button:focus),
+.app-virtual-list-scroll--arrowNav :deep(button:focus-visible) {
   outline: none;
 }
 
-.virtualList-row > :deep(*) {
+.app-virtual-list-row > :deep(*) {
   height: 100%;
   width: 100%;
   box-sizing: border-box;
