@@ -4,7 +4,10 @@
  */
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  /* Latin prefers Segoe/mono; CJK falls through to YaHei (avoid SimSun via bare monospace). */
+  --font-ui: "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft YaHei", monospace;
+  font-family: var(--font-ui);
   --ink: #f2f2f2;
   --muted: #a8a8a8;
   --line: #2c2c2c;

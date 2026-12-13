@@ -199,6 +199,7 @@ defineExpose({ focus, select, el });
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: var(--control-pad-y) 8px;
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 18px;
   overflow: hidden;
@@ -227,7 +228,7 @@ defineExpose({ focus, select, el });
 }
 
 .app-input--mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   white-space: pre;
 }
 

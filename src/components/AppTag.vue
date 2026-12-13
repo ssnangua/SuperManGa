@@ -133,7 +133,7 @@ const rootClass = computed(() => [
 
 .app-tag--mono .app-tag-text {
   white-space: pre;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .app-tag-close {

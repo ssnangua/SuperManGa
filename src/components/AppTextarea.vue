@@ -72,6 +72,7 @@ defineExpose({ focus, el });
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: var(--control-pad-y) 8px;
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.4;
   transition: var(--transition-fast);
@@ -100,7 +101,7 @@ defineExpose({ focus, el });
 }
 
 .app-textarea--mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .app-textarea--pre {
