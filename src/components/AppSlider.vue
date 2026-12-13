@@ -4,6 +4,8 @@ import { computed, nextTick, reactive, ref } from "vue";
 /** Match `.app-slider::-webkit-slider-thumb` width — browser insets track by half thumb. */
 const THUMB_SIZE = 12;
 
+defineOptions({ inheritAttrs: false });
+
 const props = defineProps<{
   min: number;
   max: number;
@@ -123,14 +125,19 @@ async function layoutTip(
   tip.top = Math.round(top);
 }
 
-function syncTips(input: HTMLElement, hoverValue: number | null) {
+function syncTips(
+  input: HTMLElement,
+  hoverValue: number | null,
+  /** Use when modelValue has not flushed yet (pointer scrub). */
+  currentValue: number = props.modelValue,
+) {
   const y = input.getBoundingClientRect().top;
   void layoutTip(
     currentTip,
     () => currentTipEl.value,
-    anchorXForValue(input, props.modelValue),
+    anchorXForValue(input, currentValue),
     y,
-    tipText(props.modelValue),
+    tipText(currentValue),
   );
   if (hoverValue != null) {
     void layoutTip(
@@ -143,6 +150,15 @@ function syncTips(input: HTMLElement, hoverValue: number | null) {
   }
 }
 
+function applyPointerValue(input: HTMLInputElement, event: PointerEvent) {
+  const value = valueFromPointer(event);
+  if (input.value !== String(value)) input.value = String(value);
+  emit("update:modelValue", value);
+  hovering.value = true;
+  // Emit is async to props — pass value so the tip moves with the thumb now.
+  syncTips(input, value, value);
+}
+
 function onPointerEnter(event: PointerEvent) {
   hovering.value = true;
   const target = event.currentTarget;
@@ -150,30 +166,46 @@ function onPointerEnter(event: PointerEvent) {
   syncTips(target, valueFromPointer(event));
 }
 
+function onPointerDown(event: PointerEvent) {
+  if (event.button !== 0) return;
+  const target = event.currentTarget;
+  if (!(target instanceof HTMLInputElement)) return;
+  // Own the scrub: native range keeps a grab offset when pressing the thumb
+  // off-center and will not snap the thumb under the cursor.
+  event.preventDefault();
+  target.focus({ preventScroll: true });
+  try {
+    target.setPointerCapture(event.pointerId);
+  } catch {
+    /* capture optional */
+  }
+  emit("scrub-start");
+  applyPointerValue(target, event);
+}
+
 function onPointerMove(event: PointerEvent) {
   const target = event.currentTarget;
-  if (!(target instanceof HTMLElement)) return;
+  if (!(target instanceof HTMLInputElement)) return;
   hovering.value = true;
-  const hoverValue = valueFromPointer(event);
   if (event.buttons !== 0) {
-    const y = target.getBoundingClientRect().top;
-    void layoutTip(
-      hoverTip,
-      () => hoverTipEl.value,
-      anchorXForValue(target, hoverValue),
-      y,
-      tipText(hoverValue),
-    );
-    void layoutTip(
-      currentTip,
-      () => currentTipEl.value,
-      anchorXForValue(target, props.modelValue),
-      y,
-      tipText(props.modelValue),
-    );
+    applyPointerValue(target, event);
     return;
   }
-  syncTips(target, hoverValue);
+  syncTips(target, valueFromPointer(event));
+}
+
+function onPointerUp(event: PointerEvent) {
+  const target = event.currentTarget;
+  if (target instanceof HTMLElement) {
+    try {
+      if (target.hasPointerCapture(event.pointerId)) {
+        target.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  emit("scrub-end");
 }
 
 function onPointerLeave() {
@@ -208,6 +240,7 @@ function onScrubEnd() {
 
 <template>
   <input
+    v-bind="$attrs"
     class="app-slider"
     type="range"
     :min="min"
@@ -218,9 +251,9 @@ function onScrubEnd() {
     @pointerenter="onPointerEnter"
     @pointermove="onPointerMove"
     @pointerleave="onPointerLeave"
-    @pointerdown="onScrubStart"
-    @pointerup="onScrubEnd"
-    @pointercancel="onScrubEnd"
+    @pointerdown="onPointerDown"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
     @focus="onScrubStart"
     @blur="onScrubEnd"
     @input="onInput"

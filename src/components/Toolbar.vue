@@ -5,7 +5,6 @@ import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
 import AppMenu from "./AppMenu.vue";
 import AppSlider from "./AppSlider.vue";
-import AppSwitch from "./AppSwitch.vue";
 import { hideAppTip, showAppTip } from "../lib/appTip";
 import {
   canShowFullscreenPanel,
@@ -55,6 +54,7 @@ import {
   THUMB_SIZE_MIN,
   beginThumbSizeGesture,
   endThumbSizeGesture,
+  locateCurrentThumbnail,
   turn,
   ocrEnabled,
   translationSeekGradient,
@@ -100,7 +100,7 @@ const fitIcon = {
   fixedWidth: "fitFixedWidth",
   originalScale: "fitOriginalScale",
 } as const;
-type PopupName = "mode" | "fit" | "direction";
+type PopupName = "mode" | "fit" | "direction" | "thumbSize";
 const openPopup = ref<PopupName | null>(null);
 const doubleSubOpen = ref(false);
 
@@ -457,7 +457,6 @@ function showIconTip(button: HTMLElement) {
 function onToolbarTip(event: PointerEvent) {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  if (target.closest(".thumbs-size")) return;
   const button = target.closest("button.app-button--icon[data-tip]");
   if (!(button instanceof HTMLElement)) {
     if (!scrubbing.value) hideAppTip();
@@ -598,7 +597,7 @@ const showSeek = computed(() => {
     </div>
     <div class="chrome-bottom">
       <div class="toolbar" @pointerenter="hideTip" @pointerover="onToolbarTip" @pointerleave="hideAppTip">
-    <div class="toolbar-bar" :class="{ 'thumbs-bar': thumbnailsOpen }">
+    <div class="toolbar-bar">
       <div class="toolbar-side" :class="{ 'thumbs-toggles': thumbnailsOpen }">
         <AppButton
           :disabled="chromeOverlay || !comic"
@@ -608,14 +607,61 @@ const showSeek = computed(() => {
           @click="toggleSide(sideTab)"
          icon="panelOn" />
         <template v-if="thumbnailsOpen">
-          <span class="thumb-toggle">
-            <span>{{ t("thumbIndex") }}</span>
-            <AppSwitch v-model="settings.thumbShowIndex" size="sm" :aria-label="t('thumbIndex')" />
-          </span>
-          <span class="thumb-toggle">
-            <span>{{ t("thumbFileName") }}</span>
-            <AppSwitch v-model="settings.thumbShowName" size="sm" :aria-label="t('thumbFileName')" />
-          </span>
+          <AppButton
+            icon="itemHeader"
+            :class="{ on: settings.thumbShowIndex }"
+            :data-tip="t('thumbIndex')"
+            :aria-label="t('thumbIndex')"
+            @click="settings.thumbShowIndex = !settings.thumbShowIndex"
+          />
+          <AppButton
+            icon="itemFooter"
+            :class="{ on: settings.thumbShowName }"
+            :data-tip="t('thumbFileName')"
+            :aria-label="t('thumbFileName')"
+            @click="settings.thumbShowName = !settings.thumbShowName"
+          />
+          <div
+            class="menu-wrap"
+            @mouseenter="showPopup('thumbSize')"
+            @mouseleave="scheduleHidePopup('thumbSize')"
+          >
+            <AppButton
+              icon="fitOriginalScale"
+              :class="{ on: openPopup === 'thumbSize' }"
+              aria-haspopup="dialog"
+              :aria-expanded="openPopup === 'thumbSize'"
+              :aria-label="t('thumbSize')"
+            />
+            <AppMenu
+              v-show="openPopup === 'thumbSize'"
+              placement="up"
+              class="thumb-size-menu"
+              role="dialog"
+              :aria-label="t('thumbSize')"
+              @mouseenter="showPopup('thumbSize')"
+              @mouseleave="scheduleHidePopup('thumbSize')"
+              @click.stop
+            >
+              <AppSlider
+                v-model="settings.thumbSize"
+                :min="THUMB_SIZE_MIN"
+                :max="THUMB_SIZE_MAX"
+                :step="1"
+                tip-suffix=" px"
+                :aria-label="t('thumbSize')"
+                @scrub-start="beginThumbSizeGesture"
+                @scrub-end="endThumbSizeGesture"
+              />
+            </AppMenu>
+          </div>
+          <AppButton
+            icon="location"
+            :disabled="pageCount <= 0"
+            :data-tip="t('thumbLocate')"
+            :aria-label="t('thumbLocate')"
+            @click="locateCurrentThumbnail"
+          />
         </template>
         <template v-else>
         <div class="menu-wrap" @mouseenter="showPopup('mode')" @mouseleave="scheduleHidePopup('mode')">
@@ -747,20 +793,7 @@ const showSeek = computed(() => {
         </div>
         </template>
       </div>
-      <div v-if="thumbnailsOpen" class="thumbs-size">
-        <AppSlider
-          v-model="settings.thumbSize"
-          class="thumb-size-slider"
-          :min="THUMB_SIZE_MIN"
-          :max="THUMB_SIZE_MAX"
-          :step="1"
-          tip-suffix=" px"
-          :aria-label="t('thumbSize')"
-          @scrub-start="beginThumbSizeGesture"
-          @scrub-end="endThumbSizeGesture"
-        />
-      </div>
-      <div v-else class="toolbar-center">
+      <div v-if="!thumbnailsOpen" class="toolbar-center">
         <div class="cluster toolbar-group toolbar-group-lead">
           <AppButton
             :data-tip="tipWithShortcut(t('openArchive'), 'openArchive')"
@@ -1036,42 +1069,22 @@ const showSeek = computed(() => {
   justify-content: flex-end;
 }
 
-.toolbar-bar.thumbs-bar {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
-}
-
-.thumbs-bar .toolbar-side-end {
-  margin-left: 0;
-}
-
 .thumbs-toggles {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 2px;
   z-index: 2;
 }
 
-.thumb-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--chrome-ink);
-  white-space: nowrap;
+.toolbar .app-menu.thumb-size-menu {
+  box-sizing: border-box;
+  width: 200px;
+  padding: 10px 12px;
 }
 
-.thumbs-size {
-  display: flex;
-  justify-content: center;
-  min-width: 0;
-}
-
-.thumbs-size .thumb-size-slider {
-  width: min(320px, 100%);
+.toolbar .thumb-size-menu :deep(.app-slider) {
+  display: block;
+  width: 100%;
 }
 
 /* Full-bar overlay: group 2 (nav) is absolutely centered; groups 1/3 flank it. */

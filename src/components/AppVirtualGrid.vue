@@ -20,6 +20,11 @@ const props = withDefaults(
     rowStride: number;
     /** Horizontal gap between cells (px). */
     gapX?: number;
+    /**
+     * Vertical gap already baked into `rowStride`. Subtracted from total height
+     * so the last row does not leave an orphan trailing gap.
+     */
+    gapY?: number;
     /** Extra rows kept mounted beyond the viewport. */
     overscan?: number;
     /** Stable :key; defaults to index. */
@@ -27,7 +32,7 @@ const props = withDefaults(
     /** Centered grid track width; defaults to columns × itemWidth + gaps. */
     trackWidth?: number;
   }>(),
-  { gapX: 0, overscan: 3 },
+  { gapX: 0, gapY: 0, overscan: 3 },
 );
 
 const emit = defineEmits<{
@@ -40,6 +45,8 @@ const scrollEl = ref<HTMLDivElement | null>(null);
 const scrollTop = ref(0);
 const viewportH = ref(0);
 let scrollRaf = 0;
+/** Cancel in-flight rAF smooth scroll (native smooth is unreliable in WebView). */
+let cancelPendingSmoothScroll: (() => void) | null = null;
 
 const cols = computed(() => Math.max(1, Math.floor(props.columnCount) || 1));
 const stride = computed(() => Math.max(1, props.rowStride));
@@ -50,9 +57,12 @@ const rowCount = computed(() => {
   return n <= 0 ? 0 : Math.ceil(n / cols.value);
 });
 
-const totalHeight = computed(() =>
-  Math.max(0, rowCount.value * stride.value),
-);
+const totalHeight = computed(() => {
+  const rows = rowCount.value;
+  if (rows <= 0) return 0;
+  // rowStride includes the inter-row gap; drop the trailing gap after the last row.
+  return Math.max(0, rows * stride.value - Math.max(0, props.gapY));
+});
 
 const gridWidth = computed(() => {
   if (props.trackWidth != null && props.trackWidth > 0) return props.trackWidth;
@@ -122,20 +132,89 @@ function tileCenterY(index: number): number {
   return row * stride.value + stride.value / 2;
 }
 
+function applyScrollTop(el: HTMLElement, nextScrollTop: number) {
+  el.scrollTop = nextScrollTop;
+  syncViewport();
+}
+
+function animateScrollTop(el: HTMLElement, nextScrollTop: number): Promise<void> {
+  if (Math.abs(nextScrollTop - el.scrollTop) < 0.5) {
+    applyScrollTop(el, nextScrollTop);
+    return Promise.resolve();
+  }
+
+  cancelPendingSmoothScroll?.();
+
+  const reduceMotion =
+    typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduceMotion) {
+    applyScrollTop(el, nextScrollTop);
+    cancelPendingSmoothScroll = null;
+    return Promise.resolve();
+  }
+
+  const targetTop = nextScrollTop;
+  const startTop = el.scrollTop;
+  const dist = targetTop - startTop;
+  const durationMs = Math.min(480, Math.max(160, Math.sqrt(Math.abs(dist)) * 14));
+
+  return new Promise<void>((resolve) => {
+    let cancelled = false;
+    let rafId = 0;
+    const t0 = performance.now();
+
+    const finish = (root: HTMLElement) => {
+      applyScrollTop(root, targetTop);
+      cancelPendingSmoothScroll = null;
+      resolve();
+    };
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const root = scrollEl.value;
+      if (!root) {
+        cancelPendingSmoothScroll = null;
+        resolve();
+        return;
+      }
+      const t = Math.min(1, (now - t0) / durationMs);
+      const eased = 1 - (1 - t) * (1 - t);
+      applyScrollTop(root, startTop + dist * eased);
+      if (t < 1 - 1e-6) rafId = requestAnimationFrame(tick);
+      else finish(root);
+    };
+
+    cancelPendingSmoothScroll = () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      cancelPendingSmoothScroll = null;
+      resolve();
+    };
+
+    rafId = requestAnimationFrame(tick);
+  });
+}
+
 /**
  * Scroll so item `index` sits at the viewport center, optionally offset by
  * `fromCenter` (tile mid Y − view mid Y), matching thumbnail anchor restore.
  */
 function scrollToIndex(
   index: number,
-  options?: { align?: "center" | "auto"; fromCenter?: number },
-): void {
+  options?: {
+    align?: "center" | "auto";
+    fromCenter?: number;
+    behavior?: ScrollBehavior;
+  },
+): Promise<void> {
   const el = scrollEl.value;
-  if (!el || props.itemCount <= 0) return;
+  if (!el || props.itemCount <= 0) return Promise.resolve();
   const n = props.itemCount;
   const idx = Math.max(0, Math.min(Math.floor(index), n - 1));
   const align = options?.align ?? "center";
   const fromCenter = options?.fromCenter ?? 0;
+  const behavior = options?.behavior ?? "auto";
   const viewH = Math.max(1, el.clientHeight || viewportH.value);
   const max = Math.max(0, totalHeight.value - viewH);
   let next: number;
@@ -150,8 +229,11 @@ function scrollToIndex(
     if (top < viewTop) next = top;
     else if (bottom > viewBottom) next = bottom - viewH;
   }
-  el.scrollTop = Math.min(max, Math.max(0, next));
-  syncViewport();
+  next = Math.min(max, Math.max(0, next));
+  if (behavior === "smooth") return animateScrollTop(el, next);
+  cancelPendingSmoothScroll?.();
+  applyScrollTop(el, next);
+  return Promise.resolve();
 }
 
 function getVisibleIndices(): number[] {
@@ -198,6 +280,7 @@ watch(
       props.itemWidth,
       props.rowStride,
       props.gapX,
+      props.gapY,
       props.trackWidth,
     ] as const,
   () => {
@@ -210,6 +293,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelPendingSmoothScroll?.();
   if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
 });
 

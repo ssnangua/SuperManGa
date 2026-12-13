@@ -1162,6 +1162,14 @@ export function endThumbSizeGesture() {
   thumbSizeScrubbing.value = false;
 }
 
+/** Bumped to ask ThumbnailsView to scroll the current page into view center. */
+export const thumbLocateRequest = ref(0);
+
+export function locateCurrentThumbnail() {
+  if (!thumbnailsOpen.value || pageCount.value <= 0) return;
+  thumbLocateRequest.value += 1;
+}
+
 export function openOcrAssets() {
   ocrAssetsOpen.value = true;
 }

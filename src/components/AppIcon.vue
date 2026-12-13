@@ -71,6 +71,9 @@ import lens from "../assets/lens.svg?raw";
 import tools from "../assets/tools.svg?raw";
 import newWindow from "../assets/new_window.svg?raw";
 import convert from "../assets/convert.svg?raw";
+import itemHeader from "../assets/item_header.svg?raw";
+import itemFooter from "../assets/item_footer.svg?raw";
+import location from "../assets/location.svg?raw";
 
 import { computed } from "vue";
 
@@ -154,6 +157,9 @@ const assets: Record<string, string> = {
   tools: normalizeSvg(tools),
   newWindow: normalizeSvg(newWindow),
   convert: normalizeSvg(convert),
+  itemHeader: normalizeSvg(itemHeader),
+  itemFooter: normalizeSvg(itemFooter),
+  location: normalizeSvg(location),
 };
 
 const props = withDefaults(

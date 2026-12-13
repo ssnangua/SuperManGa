@@ -19,6 +19,7 @@ import {
   setIndex,
   settings,
   splitDoublePages,
+  thumbLocateRequest,
   thumbnailsOpen,
   thumbSizeScrubbing,
 } from "../reader";
@@ -353,19 +354,20 @@ function onVisibleIndices() {
   scheduleLoadVisible();
 }
 
-function scrollCurrent() {
+async function scrollCurrent(behavior: ScrollBehavior = "auto") {
   const grid = gridRef.value;
   if (!grid) return;
-  grid.scrollToIndex(pageIndex.value, { align: "center" });
-  void nextTick(() => {
+  await grid.scrollToIndex(pageIndex.value, { align: "center", behavior });
+  if (behavior !== "smooth") {
+    await nextTick();
     const scroller = scrollHost();
     const node = scroller?.querySelector<HTMLElement>(
       `.thumb[data-index="${pageIndex.value}"]`,
     );
     node?.scrollIntoView({ block: "center", inline: "nearest" });
     grid.syncViewport();
-    loadVisibleNow();
-  });
+  }
+  loadVisibleNow();
 }
 
 function setup() {
@@ -444,6 +446,13 @@ watch(pageIndex, () => {
   });
 });
 
+watch(thumbLocateRequest, () => {
+  if (!thumbnailsOpen.value) return;
+  void nextTick(() => {
+    void scrollCurrent("smooth");
+  });
+});
+
 watch(
   () =>
     [
@@ -471,6 +480,7 @@ watch(
     :item-width="thumbSize"
     :row-stride="rowStride"
     :gap-x="THUMB_GAP_X"
+    :gap-y="THUMB_GAP_Y"
     :track-width="gridWidth || undefined"
     :overscan="3"
     @scroll="onGridScroll"
@@ -515,16 +525,16 @@ watch(
 </template>
 
 <style scoped>
-/* Class lands on AppVirtualGrid root via attr fallthrough. */
-:deep(.thumbs) {
+/* Fallthrough class on AppVirtualGrid root — no :deep (that would require a descendant). */
+.thumbs {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: 14px 16px 20px;
+  padding: 20px 16px;
   background: color-mix(in srgb, var(--panel) 35%, #5a5a5a 65%);
 }
 
-html.theme-light :deep(.thumbs) {
+:global(html.theme-light) .thumbs {
   background: color-mix(in srgb, var(--panel) 40%, #9a9a9a 60%);
 }
 
@@ -612,6 +622,8 @@ html.theme-light .thumb {
 }
 
 .thumb-name {
+  /* Match estimateRowStride (2 lines) so short names don't leave list trailing slack. */
+  min-height: calc(1.3em * 2);
   font-size: 11px;
   line-height: 1.3;
   opacity: 0.82;
