@@ -509,9 +509,10 @@ flowchart LR
 - **Detectors** (optional aux YOLO merge, SaberYOLO OBB refine): weights downloaded from Release `data` into `SuperManGaData/data/`.
 - **OCR:** Windows Media OCR is Windows-only; others are cross-platform ONNX.
 - **Translation:** secrets prefer the OS keyring; on failure, an app-bound encrypted file under OS app-data `secrets/` (beside `data-root.json`, not under SuperManGaData).
+- **Proxy:** Settings → Proxy is pushed into process-wide [`http`](../src-tauri/src/http.rs); translate, update check, manifest/asset downloads, and pdfium fetch all use `agent_for_url` (`127.0.0.1` / `localhost` / `::1` bypass).
 - Frontend can pre-translate the whole book or only the current page / neighbors; book pre-translate / pre-upscale background queues radiate from the current page (forward then backward). Results render in `OcrOverlay`.
 
-Commands: `ocr_translate_page`, `cancel_ocr_translate`, `translate_text_cmd`.
+Commands: `ocr_translate_page`, `cancel_ocr_translate`, `translate_text_cmd`, `list_ai_models`.
 
 ---
 

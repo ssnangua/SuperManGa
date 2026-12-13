@@ -509,9 +509,10 @@ flowchart LR
 - **检测器**（可选辅 YOLO 合并、SaberYOLO OBB 精修）：权重按清单从 Release `data` 下载到 `SuperManGaData/data/`。
 - **OCR**：Windows Media OCR 仅 Windows，其余为跨平台通用 ONNX。
 - **翻译**：密钥优先 OS keyring，失败则写入 OS app-data 下 `secrets/` 应用绑定加密文件（与 `data-root.json` 同级，不在 SuperManGaData 内）。
+- **代理**：设置里的代理写入进程级 [`http`](../src-tauri/src/http.rs) 配置；翻译、检查更新、清单/资源下载、pdfium 拉取等 ureq 出口统一经 `agent_for_url`（`127.0.0.1` / `localhost` / `::1` 直连）。
 - 前端可开启「全书预翻译」或仅当前页/邻页；全书预翻译/预超分的后台队列均从当前页向两侧辐射（先往后再往前）。结果叠在 `OcrOverlay`。
 
-入口命令：`ocr_translate_page`、`cancel_ocr_translate`、`translate_text_cmd`。
+入口命令：`ocr_translate_page`、`cancel_ocr_translate`、`translate_text_cmd`、`list_ai_models`。
 
 ---
 

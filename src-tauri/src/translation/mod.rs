@@ -16,9 +16,11 @@ pub struct TranslateCommandArgs {
 
 #[tauri::command]
 pub async fn list_ai_models(base_url: String, api_key: String) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || providers::list_openai_compat_models(&base_url, &api_key))
-        .await
-        .map_err(|err| err.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        providers::list_openai_compat_models(&base_url, &api_key)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]

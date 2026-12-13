@@ -43,6 +43,8 @@ import {
 } from "../lib/translation/types";
 import { notifyError, notifySuccess, notifyWarning } from "../lib/appToast";
 import {
+  AGNES_API_BASE_URL_SUGGESTIONS,
+  agnesApiLikely,
   CHAT_API_PROVIDER_CUSTOM_ID,
   CHAT_API_PROVIDER_PRESETS,
   defaultChatApiProviderPreset,
@@ -358,6 +360,20 @@ const aiVendorId = computed(() => {
   return resolveChatProviderPresetIdFromBaseUrl(settings.translation.aiBaseUrl);
 });
 
+/** Agnes: focus on base URL shows intl primary / alt / China suggestions. */
+const aiBaseUrlSuggestionItems = computed<AppSuggestInputItem[]>(() => {
+  if (
+    aiVendorId.value === "agnes"
+    || agnesApiLikely(settings.translation.aiBaseUrl)
+  ) {
+    return AGNES_API_BASE_URL_SUGGESTIONS.map((s) => ({
+      id: s.id,
+      description: t(s.descKey),
+    }));
+  }
+  return [];
+});
+
 watch(
   () => settings.translation.aiBaseUrl,
   (url) => {
@@ -646,7 +662,13 @@ function onProvider(id: string) {
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiBaseUrl") }}</span>
-          <AppInput v-model="settings.translation.aiBaseUrl" type="text" autocomplete="off" />
+          <AppSuggestInput
+            :model-value="settings.translation.aiBaseUrl"
+            :items="aiBaseUrlSuggestionItems"
+            :aria-label="t('aiBaseUrl')"
+            :scroll-max-height="260"
+            @update:model-value="settings.translation.aiBaseUrl = $event"
+          />
         </div>
         <div class="form-row form-row-label-wide">
           <span>{{ t("aiApiKey") }}</span>

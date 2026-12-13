@@ -1,4 +1,11 @@
+use std::time::Duration;
+
 use super::types::{TranslationRequest, TranslationResponse, TranslationSettings};
+use crate::http;
+
+fn http_agent_for(url: &str) -> Result<ureq::Agent, String> {
+    http::agent_for_url(url, Duration::from_secs(60))
+}
 
 /// Stable codes for the frontend (`formatTranslationError`). Keep ASCII; no UI locale text here.
 fn tr_need(code: &str) -> String {
@@ -143,7 +150,8 @@ fn map_lang(ui_lang: &str, provider: &str) -> String {
 }
 
 fn http_post_json(url: &str, body: &str, headers: &[(&str, &str)]) -> Result<(u16, String), String> {
-    let mut req = ureq::post(url).set("User-Agent", "SuperManGa/0.1");
+    let agent = http_agent_for(url)?;
+    let mut req = agent.post(url).set("User-Agent", "SuperManGa/0.1");
     for (k, v) in headers {
         req = req.set(k, v);
     }
@@ -156,7 +164,8 @@ pub fn list_openai_compat_models(base_url: &str, api_key: &str) -> Result<Vec<St
         return Err(tr_need("TRANSLATE_NEED_URL"));
     }
     let url = format!("{base}/models");
-    let mut req = ureq::get(&url).set("User-Agent", "SuperManGa/0.1");
+    let agent = http_agent_for(&url)?;
+    let mut req = agent.get(&url).set("User-Agent", "SuperManGa/0.1");
     let key = api_key.trim();
     if !key.is_empty() {
         let lower = base.to_ascii_lowercase();
@@ -185,11 +194,8 @@ pub fn list_openai_compat_models(base_url: &str, api_key: &str) -> Result<Vec<St
 }
 
 fn http_get(url: &str) -> Result<(u16, String), String> {
-    ureq_status_body(
-        ureq::get(url)
-            .set("User-Agent", "SuperManGa/0.1")
-            .call(),
-    )
+    let agent = http_agent_for(url)?;
+    ureq_status_body(agent.get(url).set("User-Agent", "SuperManGa/0.1").call())
 }
 
 fn translate_microsoft(text: &str, target: &str, source: Option<&str>) -> Result<String, String> {
@@ -437,10 +443,11 @@ fn manga_single_system(target: &str) -> String {
     format!(
         "你是专业的漫画翻译引擎，擅长将外语漫画气泡翻译成{target}。\n\
 规则：\n\
-1. 只输出译文，不要解释或复述原文。\n\
+1. 只输出译文，不要解释、复述原文，也不要加引号。\n\
 2. 语气自然，符合漫画对白；保留角色口吻。\n\
 3. 拟声词/音效词若已是目标语言或难以翻译，可原样保留。\n\
-4. 不要添加原文没有的人称代词或信息。"
+4. 不要添加原文没有的人称代词或信息。\n\
+5. 禁止以助手身份问候、寒暄或反问（例如「有什么可以帮你」）；即使用户原文是 Hello/你好 等，也只做翻译。"
     )
 }
 
@@ -523,9 +530,15 @@ fn translate_ai(
 ) -> Result<String, String> {
     let target_label = manga_target_label(target);
     let system = manga_single_system(&target_label);
+    // Frame the user turn as an explicit translate task. Bare greetings like
+    // "Hello" otherwise flip chat-tuned models into assistant mode even with a
+    // system prompt (settings「测试翻译」hits this path).
+    let user = format!(
+        "请将以下漫画气泡文本翻译成{target_label}。若已是目标语言或拟声词/音效词，原样输出。只输出译文，不要问候或对话。\n\n{text}"
+    );
     let messages = serde_json::json!([
         { "role": "system", "content": system },
-        { "role": "user", "content": text }
+        { "role": "user", "content": user }
     ]);
     chat_completions(
         "ai",

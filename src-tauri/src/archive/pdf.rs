@@ -643,10 +643,7 @@ fn download_pdfium(dir: &Path) -> Result<(), String> {
 }
 
 fn download_url(url: &str) -> Result<Vec<u8>, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(8))
-        .timeout_read(Duration::from_secs(60))
-        .build();
+    let agent = crate::http::agent_for_url(url, Duration::from_secs(60))?;
     let response = agent.get(url).call().map_err(|err| err.to_string())?;
     let mut bytes = Vec::new();
     response

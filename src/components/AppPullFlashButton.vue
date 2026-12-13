@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import AppButton, { type AppButtonType } from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
 
 export type AppPullFlashDoneArg = boolean | "abort";
@@ -29,9 +30,22 @@ function clearSuccessTimer() {
   }
 }
 
-const disabled = computed(() => phase.value === "loading" || props.busy);
+/** Click sets phase=loading; silent pulls only raise busy — treat both as in-flight. */
+const visualLoading = computed(
+  () => phase.value === "loading" || props.busy === true,
+);
+
+const disabled = visualLoading;
+
+const buttonType = computed<AppButtonType>(() => {
+  if (visualLoading.value) return "default";
+  if (phase.value === "success") return "success";
+  if (phase.value === "fail") return "danger";
+  return "default";
+});
 
 const iconName = computed(() => {
+  if (visualLoading.value) return "refresh";
   if (phase.value === "success") return "success";
   if (phase.value === "fail") return "fail";
   return "refresh";
@@ -83,13 +97,9 @@ defineExpose({
 </script>
 
 <template>
-  <button
-    type="button"
+  <AppButton
     class="app-pull-flash-btn"
-    :class="{
-      success: phase === 'success',
-      danger: phase === 'fail',
-    }"
+    :type="buttonType"
     :disabled="disabled"
     :aria-label="ariaLabel ?? label"
     @click="onClick"
@@ -97,17 +107,14 @@ defineExpose({
     <AppIcon
       :name="iconName"
       class="app-pull-flash-icon"
-      :class="{ spinning: phase === 'loading' || busy }"
+      :class="{ spinning: visualLoading }"
     />
     {{ label }}
-  </button>
+  </AppButton>
 </template>
 
 <style scoped>
 .app-pull-flash-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   flex: none;
   white-space: nowrap;
 }

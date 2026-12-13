@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-use crate::neural_sr::download::{build_agent_with_timeout, NetworkConfig};
+use crate::http::{self, NetworkConfig};
 
 const RELEASES_LATEST_API: &str =
     "https://api.github.com/repos/ssnangua/SuperManGa/releases/latest";
@@ -51,10 +51,13 @@ fn is_newer(remote: &str, local: &str) -> bool {
     false
 }
 
-fn check_app_update_sync(network: NetworkConfig) -> Result<UpdateCheckResult, String> {
+fn check_app_update_sync(network: Option<NetworkConfig>) -> Result<UpdateCheckResult, String> {
+    if let Some(cfg) = network {
+        http::set_network_config(cfg);
+    }
     let current = env!("APP_VERSION").to_string();
     // Keep this short: startup checks must fail fast on bad networks.
-    let agent = build_agent_with_timeout(&network, Duration::from_secs(8))?;
+    let agent = http::agent_for_url(RELEASES_LATEST_API, Duration::from_secs(8))?;
     let response = agent
         .get(RELEASES_LATEST_API)
         .set("Accept", "application/vnd.github+json")
@@ -92,7 +95,7 @@ fn check_app_update_sync(network: NetworkConfig) -> Result<UpdateCheckResult, St
 
 /// Async so ureq cannot block the UI/main thread when DNS/proxy hangs.
 #[tauri::command]
-pub async fn check_app_update(network: NetworkConfig) -> Result<UpdateCheckResult, String> {
+pub async fn check_app_update(network: Option<NetworkConfig>) -> Result<UpdateCheckResult, String> {
     tauri::async_runtime::spawn_blocking(move || check_app_update_sync(network))
         .await
         .map_err(|err| err.to_string())?

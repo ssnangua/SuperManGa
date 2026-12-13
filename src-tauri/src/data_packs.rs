@@ -14,9 +14,7 @@ use tauri::AppHandle;
 use std::time::Duration;
 
 use crate::app_cache;
-use crate::neural_sr::download::{
-    build_agent_with_timeout, download_to_file_with_options, NetworkConfig,
-};
+use crate::neural_sr::download::{download_to_file_with_options, NetworkConfig};
 
 pub const RELEASE_BASE: &str =
     "https://github.com/ssnangua/SuperManGa/releases/download/data";
@@ -161,7 +159,9 @@ pub fn fetch_manifest(
 ) -> Result<FetchDataManifestResult, String> {
     let local = load_manifest(app)?;
     let url = format!("{RELEASE_BASE}/{MANIFEST_FILE}");
-    let agent = build_agent_with_timeout(network, MANIFEST_FETCH_TIMEOUT)?;
+    // Keep install/fetch callers working; also refresh process-wide proxy.
+    crate::http::set_network_config(network.clone());
+    let agent = crate::http::agent_for_url(&url, MANIFEST_FETCH_TIMEOUT)?;
     let response = agent
         .get(&url)
         .set("User-Agent", "supermanga-data-manifest")

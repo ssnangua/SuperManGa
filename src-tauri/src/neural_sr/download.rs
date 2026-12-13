@@ -3,80 +3,23 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
+use crate::http;
 use super::ProgressEvent;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkConfig {
-    pub proxy_enabled: Option<bool>,
-    pub proxy_type: Option<String>,
-    pub proxy_host: Option<String>,
-    pub proxy_port: Option<u16>,
-    pub proxy_user: Option<String>,
-    pub proxy_pass: Option<String>,
-}
-
-fn proxy_url(cfg: &NetworkConfig) -> Result<Option<String>, String> {
-    if !cfg.proxy_enabled.unwrap_or(false) {
-        return Ok(None);
-    }
-    let host = cfg.proxy_host.as_deref().unwrap_or("").trim();
-    if host.is_empty() {
-        return Err("proxy host is empty".into());
-    }
-    let port = cfg.proxy_port.unwrap_or(0);
-    if port == 0 {
-        return Err("proxy port is invalid".into());
-    }
-    let scheme = match cfg.proxy_type.as_deref().unwrap_or("http").to_ascii_lowercase().as_str() {
-        "socks4" | "socks4a" => "socks4",
-        "socks5" | "socks" => "socks5",
-        _ => "http",
-    };
-    let user = cfg.proxy_user.as_deref().unwrap_or("").trim();
-    let pass = cfg.proxy_pass.as_deref().unwrap_or("");
-    if !user.is_empty() {
-        let enc_user = urlencoding_lite(user);
-        let enc_pass = urlencoding_lite(pass);
-        Ok(Some(format!(
-            "{scheme}://{enc_user}:{enc_pass}@{host}:{port}"
-        )))
-    } else {
-        Ok(Some(format!("{scheme}://{host}:{port}")))
-    }
-}
-
-fn urlencoding_lite(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for b in value.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
+pub use crate::http::NetworkConfig;
 
 pub(crate) fn build_agent(cfg: &NetworkConfig) -> Result<ureq::Agent, String> {
-    build_agent_with_timeout(cfg, Duration::from_secs(120))
+    http::agent_from_config(cfg, Duration::from_secs(120))
 }
 
 pub(crate) fn build_agent_with_timeout(
     cfg: &NetworkConfig,
     timeout: Duration,
 ) -> Result<ureq::Agent, String> {
-    let mut builder = ureq::AgentBuilder::new().timeout(timeout);
-    if let Some(proxy) = proxy_url(cfg)? {
-        let proxy = ureq::Proxy::new(&proxy).map_err(|err| err.to_string())?;
-        builder = builder.proxy(proxy);
-    }
-    Ok(builder.build())
+    http::agent_from_config(cfg, timeout)
 }
 
 pub fn download_to_file_with_options(
@@ -96,7 +39,9 @@ pub fn download_to_file_with_options(
         "{}.part",
         dest.extension().and_then(|s| s.to_str()).unwrap_or("bin")
     ));
-    let agent = build_agent(cfg)?;
+    // Keep install invoke payloads working, and refresh the process-wide proxy.
+    http::set_network_config(cfg.clone());
+    let agent = http::agent_for_url(url, Duration::from_secs(120))?;
     let response = agent
         .get(url)
         .call()
@@ -178,7 +123,7 @@ pub async fn test_download_proxy(cfg: NetworkConfig, test_url: String) -> Result
         if url.is_empty() {
             return Err("test url is empty".into());
         }
-        let agent = build_agent(&cfg)?;
+        let agent = http::agent_from_config_for_url(&cfg, url, Duration::from_secs(30))?;
         let response = agent
             .get(url)
             .call()
@@ -188,4 +133,3 @@ pub async fn test_download_proxy(cfg: NetworkConfig, test_url: String) -> Result
     .await
     .map_err(|err| err.to_string())?
 }
-

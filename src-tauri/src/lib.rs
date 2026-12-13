@@ -5,6 +5,7 @@ mod association;
 mod commands;
 mod convert;
 mod data_packs;
+mod http;
 mod instance;
 mod neural_sr;
 mod ocr;
@@ -156,6 +157,7 @@ pub fn run() {
             neural_sr::runtime::neural_runtime_status,
             neural_sr::runtime::init_neural_runtime,
             neural_sr::download::test_download_proxy,
+            http::set_app_network_config,
             data_packs::get_data_manifest,
             data_packs::fetch_data_manifest,
             neural_sr::infer::neural_upscale,

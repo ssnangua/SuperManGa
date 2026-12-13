@@ -10,6 +10,23 @@ export type ChatApiProviderPreset = {
 
 export const CHAT_API_PROVIDER_CUSTOM_ID = "custom-openai-compat";
 
+/** Agnes international primary (default when picking the vendor). */
+export const AGNES_API_BASE_URL = "https://apihub.agnes-ai.com/v1";
+/** Agnes international alternate (when the primary host is unreachable). */
+export const AGNES_API_BASE_URL_ALT = "https://apihub.agnes-ai.cn/v1";
+/** Agnes China service (China-platform API keys). */
+export const AGNES_API_BASE_URL_CN = "https://api.agnes-ai.cn/v1";
+
+/** Endpoint suggestions when Agnes is selected / the URL looks like Agnes. */
+export const AGNES_API_BASE_URL_SUGGESTIONS: readonly {
+  id: string;
+  descKey: MessageKey;
+}[] = [
+  { id: AGNES_API_BASE_URL, descKey: "aiPresetAgnesEndpointIntl" },
+  { id: AGNES_API_BASE_URL_ALT, descKey: "aiPresetAgnesEndpointIntlAlt" },
+  { id: AGNES_API_BASE_URL_CN, descKey: "aiPresetAgnesEndpointCn" },
+];
+
 export const CHAT_API_PROVIDER_PRESETS: readonly ChatApiProviderPreset[] = [
   // Saber default AI vendor for translation — keep first among cloud presets.
   {
@@ -50,7 +67,7 @@ export const CHAT_API_PROVIDER_PRESETS: readonly ChatApiProviderPreset[] = [
   {
     id: "agnes",
     labelKey: "aiPresetAgnes",
-    baseUrl: "https://apihub.agnes-ai.com/v1",
+    baseUrl: AGNES_API_BASE_URL,
   },
   {
     id: "minimax",
@@ -95,9 +112,15 @@ export function findChatProviderPresetByBaseUrl(
 ): ChatApiProviderPreset | undefined {
   const n = normalizeChatPresetBaseUrl(baseUrl);
   if (!n) return undefined;
-  return CHAT_API_PROVIDER_PRESETS.find(
+  const exact = CHAT_API_PROVIDER_PRESETS.find(
     (p) => !p.custom && normalizeChatPresetBaseUrl(p.baseUrl) === n,
   );
+  if (exact) return exact;
+  // Agnes multi-endpoint: alt / China URLs stay on the Agnes preset (not Custom).
+  if (agnesApiLikely(n)) {
+    return CHAT_API_PROVIDER_PRESETS.find((p) => p.id === "agnes");
+  }
+  return undefined;
 }
 
 export function resolveChatProviderPresetIdFromBaseUrl(baseUrl: string): string {
@@ -116,6 +139,16 @@ export function defaultChatApiProviderPreset(): ChatApiProviderPreset {
     CHAT_API_PROVIDER_PRESETS.find((p) => p.id === "siliconflow") ??
     CHAT_API_PROVIDER_PRESETS.find((p) => !p.custom) ??
     CHAT_API_PROVIDER_PRESETS[0]!
+  );
+}
+
+/** True when the URL is an Agnes AI gateway (intl primary/alt or China). */
+export function agnesApiLikely(baseUrl: string): boolean {
+  const u = normalizeChatPresetBaseUrl(baseUrl).toLowerCase();
+  return (
+    u.includes("agnes-ai.com")
+    || u.includes("agnes-ai.cn")
+    || u.includes("apihub.agnes")
   );
 }
 

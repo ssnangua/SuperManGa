@@ -828,6 +828,16 @@ export function downloadNetworkConfig() {
   };
 }
 
+/** Push Settings → Proxy into the Rust process so all ureq egress uses it. */
+export async function syncAppNetworkConfig() {
+  if (!inTauri()) return;
+  try {
+    await invoke("set_app_network_config", { network: downloadNetworkConfig() });
+  } catch {
+    // Ignore when not in a Tauri webview yet.
+  }
+}
+
 export const shortcutBindings = computed<ShortcutBindingMap>(() =>
   mergeShortcutBindings(DEFAULT_SHORTCUTS, settings.shortcuts),
 );
@@ -2660,6 +2670,7 @@ export async function reloadSettingsFromDisk(): Promise<void> {
       i18n.global.locale.value = savedLocale;
       await syncTitle();
     }
+    void syncAppNetworkConfig();
   } finally {
     suppressPeerUiBroadcast = false;
     suppressSettingsPersist = false;
@@ -3203,6 +3214,7 @@ export async function boot() {
   await restore();
   if (store) await initWindowState(store);
   ready = true;
+  void syncAppNetworkConfig();
   void refreshTranslationPrereqs();
   void syncTitle();
   tickClock();
@@ -3241,6 +3253,21 @@ export async function boot() {
       if (dirtySettingsKeys.size) schedulePersistSettings();
     },
     { deep: true },
+  );
+  watch(
+    () =>
+      [
+        settings.proxyEnabled,
+        settings.proxyType,
+        settings.proxyHost,
+        settings.proxyPort,
+        settings.proxyUser,
+        settings.proxyPass,
+      ] as const,
+    () => {
+      if (!ready) return;
+      void syncAppNetworkConfig();
+    },
   );
   // PDF rasterize ↔ extract: cancel in-flight work, drop the other mode's cache, reopen.
   watch(
