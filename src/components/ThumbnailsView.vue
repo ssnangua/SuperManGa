@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+} from "vue";
+import type { PageHalf } from "../lib/pageSplit";
 import {
   comic,
   halfOf,
@@ -9,11 +18,19 @@ import {
   pageIndex,
   setIndex,
   settings,
+  splitDoublePages,
   thumbnailsOpen,
   thumbSizeScrubbing,
 } from "../reader";
+import VirtualGrid from "./VirtualGrid.vue";
 
 const THUMB_GAP_X = 12;
+const THUMB_GAP_Y = 14;
+const THUMB_PAD = 5;
+const THUMB_BORDER = 2;
+const THUMB_INNER_GAP = 6;
+const LOAD_OVERSCAN_ROWS = 1;
+const LOAD_IDLE_MS = 120;
 
 /**
  * Pin the tile nearest the center of the thumbnail list (stage area, not the
@@ -25,9 +42,11 @@ type ThumbAnchor = {
   fromCenter: number;
 };
 
-const root = ref<HTMLElement | null>(null);
+const gridRef = ref<InstanceType<typeof VirtualGrid> | null>(null);
 const loaded = reactive<Record<number, boolean>>({});
-let observer: IntersectionObserver | null = null;
+const columns = ref(4);
+const gridWidth = ref(0);
+
 let resizeObserver: ResizeObserver | null = null;
 let gestureAnchor: ThumbAnchor | null = null;
 let gestureTimer = 0;
@@ -36,32 +55,59 @@ let resizeTimer = 0;
 let restoreFrame = 0;
 let applyingSize = false;
 let resizeDirty = false;
-let lastColumns = 0;
+let loadIdleTimer = 0;
+let loadEpoch = 0;
+
+const thumbSize = computed(() => Math.max(1, settings.thumbSize));
+
+/** Fixed row stride so scroll math / virtual window stay stable. */
+function estimateRowStride(size: number, showIndex: boolean, showName: boolean) {
+  const inner = Math.max(1, size - 2 * THUMB_PAD - 2 * THUMB_BORDER);
+  let h = 2 * THUMB_PAD + 2 * THUMB_BORDER + inner;
+  if (showIndex) h += THUMB_INNER_GAP + 12;
+  if (showName) h += THUMB_INNER_GAP + Math.ceil(11 * 1.3 * 2);
+  return h + THUMB_GAP_Y;
+}
+
+const rowStride = computed(() =>
+  estimateRowStride(
+    thumbSize.value,
+    settings.thumbShowIndex,
+    settings.thumbShowName,
+  ),
+);
+
+function scrollHost(): HTMLElement | null {
+  return gridRef.value?.scrollEl ?? null;
+}
 
 function measureColumns(scroller: HTMLElement, size: number) {
   const styles = getComputedStyle(scroller);
-  const pad = (Number.parseFloat(styles.paddingLeft) || 0) + (Number.parseFloat(styles.paddingRight) || 0);
+  const pad =
+    (Number.parseFloat(styles.paddingLeft) || 0)
+    + (Number.parseFloat(styles.paddingRight) || 0);
   const available = Math.max(0, scroller.clientWidth - pad);
-  const columns = Math.max(1, Math.floor((available + THUMB_GAP_X) / (size + THUMB_GAP_X)));
-  const width = Math.min(available, columns * size + Math.max(0, columns - 1) * THUMB_GAP_X);
-  return { columns, width };
+  const cols = Math.max(1, Math.floor((available + THUMB_GAP_X) / (size + THUMB_GAP_X)));
+  const width = Math.min(
+    available,
+    cols * size + Math.max(0, cols - 1) * THUMB_GAP_X,
+  );
+  return { columns: cols, width };
 }
 
 function layoutGrid() {
-  const scroller = root.value;
-  if (!scroller) return lastColumns;
-  const size = Math.max(1, settings.thumbSize);
-  const { columns, width } = measureColumns(scroller, size);
-  scroller.style.setProperty("--thumb-size", `${size}px`);
-  scroller.style.setProperty("--thumb-columns", String(columns));
-  scroller.style.setProperty("--thumbs-grid-width", `${width}px`);
-  void scroller.offsetHeight;
-  lastColumns = columns;
-  return columns;
+  const scroller = scrollHost();
+  if (!scroller) return columns.value;
+  const size = thumbSize.value;
+  const measured = measureColumns(scroller, size);
+  columns.value = measured.columns;
+  gridWidth.value = measured.width;
+  gridRef.value?.syncViewport();
+  return measured.columns;
 }
 
 function captureAnchor(): ThumbAnchor | null {
-  const scroller = root.value;
+  const scroller = scrollHost();
   if (!scroller) return null;
   const view = scroller.getBoundingClientRect();
   const viewMid = (view.top + view.bottom) / 2;
@@ -82,23 +128,32 @@ function captureAnchor(): ThumbAnchor | null {
 }
 
 function restoreAnchor(anchor: ThumbAnchor | null) {
-  const scroller = root.value;
-  if (!scroller || !anchor) return;
-  const node = scroller.querySelector<HTMLElement>(`.thumb[data-index="${anchor.index}"]`);
-  if (!node) return;
-  const view = scroller.getBoundingClientRect();
-  const rect = node.getBoundingClientRect();
-  const mid = (rect.top + rect.bottom) / 2;
-  const target = (view.top + view.bottom) / 2 + anchor.fromCenter;
-  const delta = mid - target;
-  if (Math.abs(delta) < 0.5) return;
-  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-  scroller.scrollTop = Math.min(max, Math.max(0, scroller.scrollTop + delta));
+  const scroller = scrollHost();
+  const grid = gridRef.value;
+  if (!scroller || !grid || !anchor) return;
+  const node = scroller.querySelector<HTMLElement>(
+    `.thumb[data-index="${anchor.index}"]`,
+  );
+  if (node) {
+    const view = scroller.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    const mid = (rect.top + rect.bottom) / 2;
+    const target = (view.top + view.bottom) / 2 + anchor.fromCenter;
+    const delta = mid - target;
+    if (Math.abs(delta) < 0.5) return;
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTop = Math.min(max, Math.max(0, scroller.scrollTop + delta));
+    grid.syncViewport();
+  } else {
+    grid.scrollToIndex(anchor.index, {
+      align: "center",
+      fromCenter: anchor.fromCenter,
+    });
+  }
 }
 
 function holdGestureAnchor(anchor: ThumbAnchor | null) {
   if (anchor && !gestureAnchor) gestureAnchor = anchor;
-  // While scrubbing the size slider, keep the same tile until scrub-end.
   if (thumbSizeScrubbing.value) {
     window.clearTimeout(gestureTimer);
     return;
@@ -119,7 +174,6 @@ function unlockScrubAnchor() {
   const anchor = gestureAnchor;
   void nextTick(() => {
     applySizeLayout(anchor);
-    // Drop only after the final restore so a late size event still uses it.
     gestureTimer = window.setTimeout(() => {
       if (!thumbSizeScrubbing.value) gestureAnchor = null;
     }, 50);
@@ -134,14 +188,12 @@ function holdResizeAnchor(anchor: ThumbAnchor | null) {
   }, 200);
 }
 
-/** Relayout after list width changes (window / side panel); keep the center tile. */
 function onListResize() {
   if (applyingSize) {
     resizeDirty = true;
     return;
   }
-  if (!root.value) return;
-  // clientWidth is already new, but --thumbs-grid-width still reflects the previous columns.
+  if (!scrollHost()) return;
   if (!gestureAnchor) {
     if (!resizeAnchor) resizeAnchor = captureAnchor();
     holdResizeAnchor(resizeAnchor);
@@ -173,12 +225,15 @@ function applySizeLayout(anchor: ThumbAnchor | null) {
       onListResize();
       return;
     }
-    const scroller = root.value;
-    if (scroller && measureColumns(scroller, Math.max(1, settings.thumbSize)).columns !== lastColumns) {
+    const scroller = scrollHost();
+    if (
+      scroller
+      && measureColumns(scroller, thumbSize.value).columns !== columns.value
+    ) {
       onListResize();
       return;
     }
-    reconnect();
+    loadVisibleNow();
   });
 }
 
@@ -191,70 +246,160 @@ function pageName(logical: number) {
   return comic.value?.pages[logicalToPhysical(logical)]?.name ?? "";
 }
 
-function markVisible(entries: IntersectionObserverEntry[]) {
-  for (const entry of entries) {
-    if (!entry.isIntersecting || entry.intersectionRatio <= 0) continue;
-    const el = entry.target as HTMLElement;
-    const index = Number(el.dataset.index);
-    if (!Number.isInteger(index) || index < 0) continue;
-    if (!loaded[index]) loaded[index] = true;
-    observer?.unobserve(el);
+/**
+ * Scale page to frame height (same vertical fit as unsplit contain), clip exact
+ * left/right half using the *rendered* width, and let the frame flex-center the strip.
+ */
+function applyHalfThumbLayout(img: HTMLImageElement, half: PageHalf) {
+  const crop = img.parentElement;
+  if (!crop) return;
+
+  img.style.width = "";
+  img.style.height = "";
+  img.style.maxWidth = "";
+  img.style.marginLeft = "";
+  img.style.objectFit = "";
+  img.style.display = "";
+  crop.style.width = "";
+  crop.style.height = "";
+  crop.style.overflow = "";
+
+  if (half !== "left" && half !== "right") {
+    crop.style.width = "100%";
+    crop.style.height = "100%";
+    img.style.width = "100%";
+    img.style.height = "100%";
+    img.style.objectFit = "contain";
+    img.style.display = "block";
+    return;
+  }
+
+  // Lay out full page at frame height without constraining width, then measure.
+  crop.style.height = "100%";
+  crop.style.width = "auto";
+  crop.style.maxWidth = "none";
+  crop.style.overflow = "visible";
+  img.style.height = "100%";
+  img.style.width = "auto";
+  img.style.maxWidth = "none";
+  img.style.display = "block";
+  img.style.objectFit = "fill";
+  img.style.marginLeft = "0";
+
+  void img.offsetWidth;
+  const fullW = img.getBoundingClientRect().width;
+  if (fullW < 1) return;
+  const halfW = fullW / 2;
+
+  crop.style.width = `${halfW}px`;
+  crop.style.overflow = "hidden";
+  img.style.marginLeft = half === "right" ? `${-halfW}px` : "0";
+}
+
+function onThumbImgLoad(ev: Event, index: number) {
+  applyHalfThumbLayout(ev.target as HTMLImageElement, halfOf(index));
+}
+
+function bindThumbImg(el: unknown, index: number) {
+  if (!(el instanceof HTMLImageElement)) return;
+  if (el.complete && el.naturalWidth > 0) {
+    applyHalfThumbLayout(el, halfOf(index));
   }
 }
 
-function reconnect() {
-  observer?.disconnect();
-  observer = null;
-  const scroller = root.value;
-  if (!scroller) return;
-  if (scroller.clientHeight < 32) return;
-  observer = new IntersectionObserver(markVisible, {
-    root: scroller,
-    rootMargin: "120px 0px",
-    threshold: 0,
-  });
-  for (const node of scroller.querySelectorAll<HTMLElement>(".thumb[data-index]")) {
-    const index = Number(node.dataset.index);
-    if (Number.isInteger(index) && loaded[index]) continue;
-    observer.observe(node);
+function relayoutVisibleHalfThumbs() {
+  const root = gridRef.value?.scrollEl;
+  if (!root) return;
+  for (const img of root.querySelectorAll<HTMLImageElement>("img.thumb-img")) {
+    const index = Number(img.dataset.index);
+    if (!Number.isInteger(index) || index < 0) continue;
+    applyHalfThumbLayout(img, halfOf(index));
   }
+}
+
+function markWindowLoaded() {
+  const indices = gridRef.value?.getLoadIndices(LOAD_OVERSCAN_ROWS) ?? [];
+  for (const index of indices) {
+    if (!loaded[index]) loaded[index] = true;
+  }
+  void nextTick(() => {
+    requestAnimationFrame(() => relayoutVisibleHalfThumbs());
+  });
+}
+
+function scheduleLoadVisible() {
+  loadEpoch += 1;
+  const epoch = loadEpoch;
+  window.clearTimeout(loadIdleTimer);
+  loadIdleTimer = window.setTimeout(() => {
+    if (epoch !== loadEpoch) return;
+    markWindowLoaded();
+  }, LOAD_IDLE_MS);
+}
+
+function loadVisibleNow() {
+  loadEpoch += 1;
+  window.clearTimeout(loadIdleTimer);
+  markWindowLoaded();
+}
+
+function onGridScroll() {
+  // Do not attach img src while scrolling — intermediate windows would queue
+  // full-page decodes ahead of the final viewport.
+  scheduleLoadVisible();
+}
+
+function onVisibleIndices() {
+  scheduleLoadVisible();
 }
 
 function scrollCurrent() {
-  const node = root.value?.querySelector<HTMLElement>(`.thumb[data-index="${pageIndex.value}"]`);
-  node?.scrollIntoView({ block: "center", inline: "nearest" });
+  const grid = gridRef.value;
+  if (!grid) return;
+  grid.scrollToIndex(pageIndex.value, { align: "center" });
+  void nextTick(() => {
+    const scroller = scrollHost();
+    const node = scroller?.querySelector<HTMLElement>(
+      `.thumb[data-index="${pageIndex.value}"]`,
+    );
+    node?.scrollIntoView({ block: "center", inline: "nearest" });
+    grid.syncViewport();
+    loadVisibleNow();
+  });
 }
 
 function setup() {
   void nextTick(() => {
     requestAnimationFrame(() => {
+      layoutGrid();
       scrollCurrent();
-      reconnect();
+      loadVisibleNow();
     });
   });
 }
 
 onMounted(() => {
-  const scroller = root.value;
-  if (scroller) {
-    resizeObserver = new ResizeObserver(() => {
-      onListResize();
-    });
-    resizeObserver.observe(scroller);
-    const stage = scroller.parentElement;
-    if (stage) resizeObserver.observe(stage);
-  }
-  layoutGrid();
-  setup();
+  void nextTick(() => {
+    const scroller = scrollHost();
+    if (scroller) {
+      resizeObserver = new ResizeObserver(() => {
+        onListResize();
+      });
+      resizeObserver.observe(scroller);
+      const stage = scroller.parentElement;
+      if (stage) resizeObserver.observe(stage);
+    }
+    layoutGrid();
+    setup();
+  });
 });
 
 onBeforeUnmount(() => {
-  observer?.disconnect();
-  observer = null;
   resizeObserver?.disconnect();
   resizeObserver = null;
   window.clearTimeout(gestureTimer);
   window.clearTimeout(resizeTimer);
+  window.clearTimeout(loadIdleTimer);
   window.cancelAnimationFrame(restoreFrame);
 });
 
@@ -268,7 +413,6 @@ watch(thumbSizeScrubbing, (active) => {
 watch(
   () => settings.thumbSize,
   () => {
-    // Prefer the scrub-locked tile; only re-capture when not in a gesture.
     if (!gestureAnchor) {
       holdGestureAnchor(captureAnchor());
     } else {
@@ -297,75 +441,97 @@ watch(pageIndex, () => {
   if (!thumbnailsOpen.value) return;
   void nextTick(() => {
     scrollCurrent();
-    reconnect();
   });
 });
+
+watch(
+  () =>
+    [
+      splitDoublePages.value,
+      settings.thumbSize,
+      settings.thumbShowIndex,
+      settings.thumbShowName,
+      columns.value,
+    ] as const,
+  () => {
+    if (!thumbnailsOpen.value) return;
+    void nextTick(() => {
+      requestAnimationFrame(() => relayoutVisibleHalfThumbs());
+    });
+  },
+);
 </script>
 
 <template>
-  <div ref="root" class="thumbs">
-    <div class="thumbs-grid">
+  <VirtualGrid
+    ref="gridRef"
+    class="thumbs"
+    :item-count="pageCount"
+    :column-count="columns"
+    :item-width="thumbSize"
+    :row-stride="rowStride"
+    :gap-x="THUMB_GAP_X"
+    :track-width="gridWidth || undefined"
+    :overscan="3"
+    @scroll="onGridScroll"
+    @visible-indices="onVisibleIndices"
+  >
+    <template #default="{ index }">
       <button
-        v-for="index in pageCount"
-        :key="index - 1"
         type="button"
         class="thumb"
-        :class="{ on: pageIndex === index - 1 }"
-        :data-index="index - 1"
-        :aria-current="pageIndex === index - 1 ? 'page' : undefined"
-        @click="choose(index - 1)"
+        :class="{ on: pageIndex === index }"
+        :data-index="index"
+        :aria-current="pageIndex === index ? 'page' : undefined"
+        @click="choose(index)"
       >
-        <span v-if="settings.thumbShowIndex" class="thumb-num">{{ index }}</span>
+        <span v-if="settings.thumbShowIndex" class="thumb-num">{{ index + 1 }}</span>
         <span
           class="thumb-frame"
-          :data-half="halfOf(index - 1)"
+          :data-half="halfOf(index)"
           :style="{ background: settings.backgroundColor }"
         >
-          <span v-if="loaded[index - 1]" class="thumb-crop">
+          <span v-if="loaded[index]" class="thumb-crop" :data-half="halfOf(index)">
             <img
-              :src="imageSrc(index - 1)"
-              :alt="String(index)"
+              :ref="(el) => bindThumbImg(el, index)"
+              class="thumb-img"
+              :data-index="index"
+              :src="imageSrc(index)"
+              :alt="String(index + 1)"
               draggable="false"
               decoding="async"
+              @load="onThumbImgLoad($event, index)"
             />
           </span>
         </span>
-        <span v-if="settings.thumbShowName" class="thumb-name" :title="pageName(index - 1)">{{ pageName(index - 1) }}</span>
+        <span
+          v-if="settings.thumbShowName"
+          class="thumb-name"
+          :title="pageName(index)"
+        >{{ pageName(index) }}</span>
       </button>
-    </div>
-  </div>
+    </template>
+  </VirtualGrid>
 </template>
 
 <style scoped>
-.thumbs {
+/* Class lands on VirtualGrid root via attr fallthrough. */
+:deep(.thumbs) {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
-  overflow-anchor: none;
-  overscroll-behavior: contain;
   padding: 14px 16px 20px;
   background: color-mix(in srgb, var(--panel) 35%, #5a5a5a 65%);
 }
 
-html.theme-light .thumbs {
+html.theme-light :deep(.thumbs) {
   background: color-mix(in srgb, var(--panel) 40%, #9a9a9a 60%);
 }
 
-.thumbs-grid {
-  /* Column count + width come from JS together. Avoid max-width / auto-fill so a
-     narrower list cannot reflow rows before the center-tile anchor is captured. */
-  width: var(--thumbs-grid-width, 100%);
-  margin-inline: auto;
-  display: grid;
-  grid-template-columns: repeat(var(--thumb-columns, 4), var(--thumb-size, 128px));
-  gap: 14px 12px;
-  align-items: start;
-  justify-content: start;
-}
-
 .thumb {
+  box-sizing: border-box;
   width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -404,46 +570,29 @@ html.theme-light .thumb {
 }
 
 .thumb-crop {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  flex: 0 0 auto;
   max-width: 100%;
   max-height: 100%;
   overflow: hidden;
 }
 
-.thumb-frame[data-half="left"] .thumb-crop,
-.thumb-frame[data-half="right"] .thumb-crop {
-  width: 50%;
-  height: 100%;
-}
-
-.thumb-frame[data-half="left"] .thumb-crop img {
-  width: 200%;
-  max-width: none;
-  height: auto;
-  object-fit: cover;
-  object-position: left center;
-}
-
-.thumb-frame[data-half="right"] .thumb-crop img {
-  width: 200%;
-  max-width: none;
-  height: auto;
-  object-fit: cover;
-  object-position: right center;
-  margin-left: -100%;
-}
-
-.thumb-frame[data-half="full"] .thumb-crop,
-.thumb-frame:not([data-half]) .thumb-crop {
+.thumb-crop[data-half="full"],
+.thumb-crop:not([data-half]) {
   width: 100%;
   height: 100%;
 }
 
-.thumb-frame[data-half="full"] .thumb-crop img,
-.thumb-frame:not([data-half]) .thumb-crop img {
+.thumb-crop[data-half="left"],
+.thumb-crop[data-half="right"] {
+  height: 100%;
+}
+
+.thumb-img {
   display: block;
+}
+
+.thumb-crop[data-half="full"] .thumb-img,
+.thumb-crop:not([data-half]) .thumb-img {
   width: 100%;
   height: 100%;
   object-fit: contain;
