@@ -113,6 +113,21 @@ watch(thumbnailsOpen, (open) => {
   if (open) closePopups();
 });
 
+/** data-tip text changes under a still-hovered icon (thumbnails / bookmark / …). */
+watch(
+  () =>
+    [
+      thumbnailsOpen.value,
+      pageBookmarked.value,
+      playing.value,
+      settings.minimalist,
+      fullscreen.value,
+    ] as const,
+  () => {
+    void nextTick(() => clampHoveredTip());
+  },
+);
+
 const chromeBlocked = computed(() => maskModalOpen.value || globalBusy.value);
 
 watch(chromeBlocked, (blocked) => {
