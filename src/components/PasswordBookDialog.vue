@@ -129,7 +129,15 @@ async function submitAdd() {
     </div>
     <template #footer>
       <div class="app-modal-actions">
-        <div class="app-modal-actions-end">
+        <div class="app-modal-actions-start">
+          <AppButton
+            type="primary"
+            icon="add"
+            :disabled="loading"
+            @click="addOpen = true"
+          >
+            {{ t("passwordBookAdd") }}
+          </AppButton>
           <AppButton
             link
             type="danger"
@@ -140,14 +148,6 @@ async function submitAdd() {
             @click="clearAll"
           >
             {{ t("passwordBookClear") }}
-          </AppButton>
-          <AppButton
-            type="primary"
-            icon="add"
-            :disabled="loading"
-            @click="addOpen = true"
-          >
-            {{ t("passwordBookAdd") }}
           </AppButton>
         </div>
       </div>

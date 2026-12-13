@@ -414,6 +414,20 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
 }
 
+.app-modal-actions-start {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-modal-actions-start {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .app-modal-actions-end {
   display: flex;
   justify-content: flex-end;
