@@ -555,13 +555,20 @@ html.theme-light .thumb {
   color: #1a1a1a;
 }
 
-.thumb:hover {
+.thumb:hover,
+.thumb.on {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: inherit;
+  /* Keep label color; global `button.on` / `:hover` would otherwise paint --accent. */
+  color: #f0f0f0;
 }
 
 .thumb.on {
   border-color: var(--accent);
+}
+
+html.theme-light .thumb:hover,
+html.theme-light .thumb.on {
+  color: #1a1a1a;
 }
 
 .thumb-frame {

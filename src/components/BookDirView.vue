@@ -1241,14 +1241,25 @@ html.theme-light .thumb {
 }
 
 .thumb:hover:not(:disabled),
-.thumb.selected:not(:disabled) {
+.thumb.selected:not(:disabled),
+.thumb.on:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  /* Keep label color; global `button.on` / `:hover` would otherwise paint --accent. */
+  color: #f0f0f0;
 }
 
 /* Stronger than .selected (which uses :not and would otherwise win). */
 .thumb.on:not(:disabled),
 .thumb.on.selected:not(:disabled) {
   border-color: var(--accent);
+  color: #f0f0f0;
+}
+
+html.theme-light .thumb:hover:not(:disabled),
+html.theme-light .thumb.selected:not(:disabled),
+html.theme-light .thumb.on:not(:disabled),
+html.theme-light .thumb.on.selected:not(:disabled) {
+  color: #1a1a1a;
 }
 
 .thumb:disabled {
