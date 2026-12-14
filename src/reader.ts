@@ -249,6 +249,9 @@ export interface ReaderPrefs {
   thumbShowIndex: boolean;
   thumbShowName: boolean;
   thumbSize: number;
+  /** Book-directory grid (independent from page-thumbnail toggles). */
+  bookDirThumbShowName: boolean;
+  bookDirThumbSize: number;
   modeFits: ModeFits;
   zoom: number;
   minZoom: number;
@@ -334,6 +337,8 @@ const READER_PREFS_KEYS = [
   "thumbShowIndex",
   "thumbShowName",
   "thumbSize",
+  "bookDirThumbShowName",
+  "bookDirThumbSize",
   "modeFits",
   "zoom",
   "minZoom",
@@ -680,6 +685,8 @@ const defaultSettings = (): Settings => ({
   thumbShowIndex: true,
   thumbShowName: true,
   thumbSize: 128,
+  bookDirThumbShowName: true,
+  bookDirThumbSize: 128,
   modeFits: defaultModeFits(),
   zoom: 1,
   minZoom: 0.25,
@@ -855,6 +862,17 @@ function applySettings(saved: Partial<Settings>) {
   settings.thumbShowIndex = saved.thumbShowIndex !== false;
   settings.thumbShowName = saved.thumbShowName !== false;
   settings.thumbSize = clampInt(saved.thumbSize, THUMB_SIZE_MIN, THUMB_SIZE_MAX, 128);
+  // Seed book-dir toggles from page-thumb prefs when upgrading older stores.
+  settings.bookDirThumbShowName =
+    saved.bookDirThumbShowName !== undefined
+      ? saved.bookDirThumbShowName !== false
+      : settings.thumbShowName;
+  settings.bookDirThumbSize = clampInt(
+    saved.bookDirThumbSize ?? settings.thumbSize,
+    THUMB_SIZE_MIN,
+    THUMB_SIZE_MAX,
+    settings.thumbSize,
+  );
   settings.chapterRules = resolveChapterRules(saved.chapterRules);
   settings.sidebarWidth = clampInt(saved.sidebarWidth, 200, 2000, 200);
   settings.sidebarOpen = !!saved.sidebarOpen;

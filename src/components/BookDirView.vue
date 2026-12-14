@@ -96,7 +96,7 @@ let loadIdleTimer = 0;
 let loadEpoch = 0;
 let listEpoch = 0;
 
-const thumbSize = computed(() => Math.max(1, settings.thumbSize));
+const thumbSize = computed(() => Math.max(1, settings.bookDirThumbSize));
 
 function estimateRowStride(size: number, showName: boolean) {
   const inner = Math.max(1, size - 2 * THUMB_PAD - 2 * THUMB_BORDER);
@@ -105,7 +105,9 @@ function estimateRowStride(size: number, showName: boolean) {
   return h + THUMB_GAP_Y;
 }
 
-const rowStride = computed(() => estimateRowStride(thumbSize.value, settings.thumbShowName));
+const rowStride = computed(() =>
+  estimateRowStride(thumbSize.value, settings.bookDirThumbShowName),
+);
 
 const canGoUp = computed(() => pathParent(bookDirPath.value) != null);
 const canGoBack = computed(() => navIndex.value > 0);
@@ -714,7 +716,7 @@ watch(
 );
 
 watch(
-  () => settings.thumbSize,
+  () => [settings.bookDirThumbSize, settings.bookDirThumbShowName] as const,
   () => {
     measureColumns();
   },
@@ -944,7 +946,7 @@ onBeforeUnmount(() => {
             />
           </span>
           <span
-            v-if="settings.thumbShowName"
+            v-if="settings.bookDirThumbShowName"
             class="thumb-name"
             :title="entryAt(index)!.path"
           >

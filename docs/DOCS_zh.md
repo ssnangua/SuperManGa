@@ -445,7 +445,7 @@ flowchart TD
 - **封面**：先 peek 原图尽快上屏；异步压成 WebP 后发 `book-dir-cover-ready`；前端用原图垫底、WebP 叠层（类似 `PageMedia`），就绪后再删 raw，避免缓存虚胖与换图闪烁。加密包可试密码本（不碰阅读会话）。
 - **类型图标**：按扩展名（及文件夹哨兵）缓存到 `type-icon-cache/`；Windows 取壳图标，其它平台尽力或回退。启动后在空闲时对阅读器支持的扩展名 + 文件夹强制重取一次（应对用户改默认打开方式后图标变化）。
 - **定位**：打开目录后滚到当前漫画；极简 / 全屏下面包屑与菜单栏同浮层收起 / 弹出（`chromeTop`），避免被顶栏挡住。
-- **缩略图尺寸**：与缩略图视图共用 `settings.thumbSize` 等展示选项。
+- **缩略图尺寸 / 显示名称**：独立为 `settings.bookDirThumbSize`、`bookDirThumbShowName`（与页缩略图的 `thumbSize` / `thumbShowName` / `thumbShowIndex` 分开保存）。
 
 ---
 

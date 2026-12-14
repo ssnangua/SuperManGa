@@ -445,7 +445,7 @@ Notes:
 - **Covers**: peek raw for a fast first paint; async WebP then `book-dir-cover-ready`; frontend keeps raw underneath and shows WebP as an overlay (same idea as `PageMedia`) before deleting raw so the cache does not bloat and the swap does not flash. Encrypted archives may try the password book (does not touch the reader session).
 - **Type icons**: cached per extension (plus a folder sentinel) under `type-icon-cache/`; full shell icons on Windows, best-effort elsewhere. After startup, idle time force-refreshes reader-supported extensions + folder (so icons track default-app association changes).
 - **Locate**: scroll to the current comic after listing; in minimalist / fullscreen the crumb bar floats and reveals with the menubar (`chromeTop`) so it is not covered.
-- **Thumb size**: shares `settings.thumbSize` and related display toggles with the thumbnails view.
+- **Thumb size / show name**: stored separately as `settings.bookDirThumbSize` and `bookDirThumbShowName` (independent of page-thumbnail `thumbSize` / `thumbShowName` / `thumbShowIndex`).
 
 ---
 

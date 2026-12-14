@@ -80,6 +80,10 @@ function resetThumbSize() {
   settings.thumbSize = THUMB_SIZE_DEFAULT;
 }
 
+function resetBookDirThumbSize() {
+  settings.bookDirThumbSize = THUMB_SIZE_DEFAULT;
+}
+
 const emptySeek = "linear-gradient(to right, transparent, transparent)";
 const neuralProgressOn = computed(() => isNeuralProfile(settings.renderProfile));
 const translateProgressOn = computed(() => ocrEnabled.value);
@@ -807,10 +811,10 @@ const showSeek = computed(() => {
         <template v-else-if="bookDirOpen">
           <AppButton
             icon="itemFooter"
-            :class="{ on: settings.thumbShowName }"
+            :class="{ on: settings.bookDirThumbShowName }"
             :data-tip="t('thumbFileName')"
             :aria-label="t('thumbFileName')"
-            @click="settings.thumbShowName = !settings.thumbShowName"
+            @click="settings.bookDirThumbShowName = !settings.bookDirThumbShowName"
           />
           <div
             class="menu-wrap"
@@ -840,7 +844,7 @@ const showSeek = computed(() => {
                     <th scope="row">{{ t("thumbSize") }}</th>
                     <td class="range">
                       <AppSlider
-                        v-model="settings.thumbSize"
+                        v-model="settings.bookDirThumbSize"
                         :min="THUMB_SIZE_MIN"
                         :max="THUMB_SIZE_MAX"
                         :step="1"
@@ -852,12 +856,12 @@ const showSeek = computed(() => {
                     </td>
                     <td class="value">
                       <span class="thumb-size-value">
-                        <span class="thumb-size-number">{{ settings.thumbSize }}</span>
+                        <span class="thumb-size-number">{{ settings.bookDirThumbSize }}</span>
                         <span class="suffix">px</span>
                       </span>
                     </td>
                     <td class="reset">
-                      <AppButton plain class="thumb-size-reset" @click="resetThumbSize">
+                      <AppButton plain class="thumb-size-reset" @click="resetBookDirThumbSize">
                         {{ t("colorAdjustReset") }}
                       </AppButton>
                     </td>
