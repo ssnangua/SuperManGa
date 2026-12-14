@@ -83,6 +83,8 @@ import {
 } from "./lib/render/profile";
 import {
   NEURAL_TARGET_SIZE_DEFAULT,
+  clearNeuralUpscaleCache,
+  dropNeuralQueue,
   neuralBatchPaused,
   neuralDoneFlags,
   neuralRunningIndex,
@@ -91,6 +93,8 @@ import {
 } from "./lib/render/neural";
 import { syncNeuralBook } from "./lib/render/neuralBook";
 import { clearDisplayEnhanceCache } from "./lib/render/displayEnhance";
+import { clearMagnifierFrameCache } from "./lib/render/magnifierFrame";
+import { clearPageSourceCache } from "./lib/pageSourceCache";
 import {
   clearAppToasts,
   notifyError,
@@ -2890,6 +2894,26 @@ async function tryPasswordBook(
   }
 }
 
+/**
+ * Drop frontend session memory when closing or replacing a comic.
+ * Rust `open_path` already cancels the previous archive backend; this covers
+ * ImageBitmap / worker / neural queues that otherwise survive across opens.
+ */
+function releaseReaderSessionResources() {
+  magnifierOn.value = false;
+  stopPlay();
+  window.clearTimeout(rememberTimer);
+  window.clearTimeout(extractPriorityTimer);
+  cancelInFlightOcr();
+  clearOcrRegions();
+  ocrEnabled.value = false;
+  clearDisplayEnhanceCache();
+  clearMagnifierFrameCache();
+  clearPageSourceCache();
+  clearNeuralUpscaleCache();
+  void dropNeuralQueue({ cancelRunning: true });
+}
+
 export async function openComic(path: string) {
   if (!inTauri()) {
     notifyError(i18n.global.t("desktopOnly"));
@@ -2928,6 +2952,8 @@ export async function openComic(path: string) {
         ) {
           await persistPasswordBookNow(prependPassword(settings.passwordBook, password));
         }
+        // New session id in page URLs; drop previous book's bitmaps / queues first.
+        releaseReaderSessionResources();
         comic.value = info;
         extracting.value = info.extracting;
         resetExtractProgress(info.extracting ? info.pages.length : 0);
@@ -3018,10 +3044,10 @@ export async function revealCurrent() {
 }
 
 export async function closeComic() {
-  magnifierOn.value = false;
-  if (!comic.value) return;
-  window.clearTimeout(rememberTimer);
-  stopPlay();
+  if (!comic.value) {
+    magnifierOn.value = false;
+    return;
+  }
   thumbnailsOpen.value = false;
   bookDirOpen.value = false;
   bookDirPath.value = "";
@@ -3039,15 +3065,12 @@ export async function closeComic() {
   scrollOffset.value = 0;
   extracting.value = false;
   resetExtractProgress(0);
-  window.clearTimeout(rememberTimer);
-  window.clearTimeout(extractPriorityTimer);
   clearPageRotations();
-  clearOcrRegions();
-  ocrEnabled.value = false;
   rotateGuide.value = false;
   bookmarks.value = [];
   extracting.value = false;
   measuring.value = false;
+  releaseReaderSessionResources();
   clearAppToasts("error");
   showEmpty.value = true;
   void syncTitle();

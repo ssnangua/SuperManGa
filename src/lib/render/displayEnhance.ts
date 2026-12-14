@@ -49,6 +49,8 @@ type CacheEntry = {
 
 type PendingJob = {
   key: string;
+  /** Captured at enqueue; discard result if `jobGeneration` moved on. */
+  generation: number;
   priority: number;
   request: DisplayEnhanceRequest;
   waiters: Array<{
@@ -60,11 +62,29 @@ type PendingJob = {
 const cache = new Map<string, CacheEntry>();
 let cacheBytes = 0;
 const pending = new Map<string, PendingJob>();
-/** Keys cancelled while a job may still be running (scrub / warm). */
-const cancelledKeys = new Set<string>();
+/**
+ * Per-key generation. `cancel*` bumps it so an in-flight job that finishes after a
+ * re-request cannot resolve waiters or poison the LRU with a superseded frame.
+ * (A plain cancelledKeys set was cleared on re-enqueue, which re-armed the old job.)
+ */
+const jobGeneration = new Map<string, number>();
 let pumping = false;
 let sharedAnime4k: Anime4kPresenter | null = null;
 let sharedAnime4kProfile: Anime4kStrength | null = null;
+
+function currentGeneration(key: string): number {
+  return jobGeneration.get(key) ?? 0;
+}
+
+function bumpGeneration(key: string): number {
+  const next = currentGeneration(key) + 1;
+  jobGeneration.set(key, next);
+  return next;
+}
+
+function isJobCurrent(job: PendingJob): boolean {
+  return job.generation === currentGeneration(job.key);
+}
 
 function classicKind(profile: RenderProfile): ResampleKind {
   if (profile === "bicubic") return "bicubic";
@@ -80,12 +100,12 @@ export function canDisplayEnhance(profile: RenderProfile): boolean {
 
 /**
  * Include device-pixel size so zoom / DPI changes do not reuse a soft stretched frame.
- * contain-top height follows width×aspect at render time, so height is omitted there.
+ * Height is always part of the key (including contain-top): scroll layout often starts
+ * at a placeholder aspect, and omitting H let a wrong-size frame stick under the same key.
  */
 export function displayEnhanceKey(request: Omit<DisplayEnhanceRequest, "priority">): string {
   const w = Math.round(request.canvasWidth);
-  const h =
-    request.objectFit === "contain-top" ? 0 : Math.round(request.canvasHeight);
+  const h = Math.round(request.canvasHeight);
   return [
     request.profile,
     request.src,
@@ -144,6 +164,13 @@ export function getDisplayEnhance(
 ): ImageBitmap | null {
   const entry = cache.get(key);
   if (!entry) return null;
+  // Closed ImageBitmaps report 0×0 — drop them so we never blit a detached source.
+  if (entry.bitmap.width < 1 || entry.bitmap.height < 1) {
+    cache.delete(key);
+    cacheBytes -= entry.bytes;
+    closeBitmap(entry.bitmap);
+    return null;
+  }
   if (width && height && width >= 16 && height >= 16) {
     if (!sizeCloseEnough(entry.bitmap.width, entry.bitmap.height, width, height)) {
       return null;
@@ -170,6 +197,16 @@ export function clearDisplayEnhanceCache() {
   for (const entry of cache.values()) closeBitmap(entry.bitmap);
   cache.clear();
   cacheBytes = 0;
+  for (const [key, job] of [...pending.entries()]) {
+    pending.delete(key);
+    bumpGeneration(key);
+    rejectJob(job, new Error("enhance dropped"));
+  }
+  jobGeneration.clear();
+  cancelQueuedResamples();
+  sharedAnime4k?.dispose();
+  sharedAnime4k = null;
+  sharedAnime4kProfile = null;
 }
 
 function trimPending() {
@@ -367,6 +404,10 @@ export async function renderEnhanceBitmap(
 
 async function runJob(job: PendingJob): Promise<ImageBitmap> {
   const bitmap = await renderEnhanceBitmap(job.request);
+  if (!isJobCurrent(job)) {
+    closeBitmap(bitmap);
+    throw new Error("enhance dropped");
+  }
   putDisplayEnhance(job.key, bitmap);
   return bitmap;
 }
@@ -391,8 +432,7 @@ async function pump() {
       const job = pickNextJob();
       if (!job) break;
       pending.delete(job.key);
-      if (cancelledKeys.has(job.key)) {
-        cancelledKeys.delete(job.key);
+      if (!isJobCurrent(job)) {
         rejectJob(job, new Error("enhance dropped"));
         continue;
       }
@@ -405,14 +445,12 @@ async function pump() {
           job.request.exactSize ? job.request.canvasHeight : undefined,
         );
         const bitmap = hit ?? (await runJob(job));
-        if (cancelledKeys.has(job.key)) {
-          cancelledKeys.delete(job.key);
+        if (!isJobCurrent(job)) {
           rejectJob(job, new Error("enhance dropped"));
           continue;
         }
         for (const waiter of job.waiters) waiter.resolve(bitmap);
       } catch (error) {
-        cancelledKeys.delete(job.key);
         for (const waiter of job.waiters) waiter.reject(error);
       }
     }
@@ -431,8 +469,6 @@ function enqueue(request: DisplayEnhanceRequest): Promise<ImageBitmap> {
   }
 
   const key = displayEnhanceKey(request);
-  // A fresh request revives a key that may have been cancelled while scrubbing.
-  cancelledKeys.delete(key);
   const cached = getDisplayEnhance(
     key,
     request.exactSize ? request.canvasWidth : undefined,
@@ -441,16 +477,18 @@ function enqueue(request: DisplayEnhanceRequest): Promise<ImageBitmap> {
   if (cached) return Promise.resolve(cached);
 
   const existing = pending.get(key);
-  if (existing) {
+  if (existing && isJobCurrent(existing)) {
     existing.priority = Math.min(existing.priority, request.priority);
     return new Promise<ImageBitmap>((resolve, reject) => {
       existing.waiters.push({ resolve, reject });
     });
   }
 
+  const generation = currentGeneration(key);
   return new Promise<ImageBitmap>((resolve, reject) => {
     pending.set(key, {
       key,
+      generation,
       priority: request.priority,
       request,
       waiters: [{ resolve, reject }],
@@ -475,13 +513,13 @@ export function prefetchDisplayEnhance(request: DisplayEnhanceRequest): void {
 
 /** Drop a single pending/in-flight enhance (page turned away / scrubbed past). */
 export function cancelDisplayEnhance(key: string) {
-  cancelledKeys.add(key);
+  bumpGeneration(key);
   const job = pending.get(key);
   if (job) {
     pending.delete(key);
     rejectJob(job, new Error("enhance dropped"));
   }
-  // In-flight WASM still finishes once; cancelledKeys discards that result.
+  // In-flight WASM still finishes once; generation check discards that result.
 }
 
 /** Drop pending neighbor jobs that are no longer in the retain set. */
@@ -491,7 +529,7 @@ export function retainDisplayEnhanceJobs(keys: Iterable<string>) {
     if (keep.has(key)) continue;
     if (job.priority <= ENHANCE_PRIORITY_CURRENT) continue;
     pending.delete(key);
-    cancelledKeys.add(key);
+    bumpGeneration(key);
     rejectJob(job, new Error("enhance dropped"));
   }
 }
@@ -506,7 +544,7 @@ export function retainAllDisplayEnhanceJobs(keys: Iterable<string>) {
   for (const [key, job] of [...pending.entries()]) {
     if (keep.has(key)) continue;
     pending.delete(key);
-    cancelledKeys.add(key);
+    bumpGeneration(key);
     rejectJob(job, new Error("enhance dropped"));
     dropped = true;
   }

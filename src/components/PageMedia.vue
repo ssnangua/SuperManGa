@@ -453,17 +453,26 @@ function scheduleEnhancePrefetch(_width: number, _height: number, dpr: number) {
   lastPrefetchKeys = nextKeys;
 }
 
+/** Returns false when the frame cannot be blitted 1:1 (never clears the canvas). */
 function blitEnhanceFrame(
   ctx: CanvasRenderingContext2D,
   frame: ImageBitmap,
   width: number,
   height: number,
-) {
+): boolean {
+  // Only 1:1 blits — any stretch reintroduces soft resampling on top of bicubic.
+  // Check before clearRect so a size mismatch cannot leave an empty overlay.
+  if (frame.width < 1 || frame.height < 1) return false;
+  if (frame.width !== width || frame.height !== height) return false;
   prepareOverlayCtx(ctx);
   ctx.clearRect(0, 0, width, height);
-  // Only 1:1 blits — any stretch reintroduces soft resampling on top of bicubic.
-  if (frame.width !== width || frame.height !== height) return;
-  ctx.drawImage(frame, 0, 0);
+  try {
+    ctx.drawImage(frame, 0, 0);
+  } catch (error) {
+    if (isDetachedImageError(error)) return false;
+    throw error;
+  }
+  return true;
 }
 
 /**
@@ -486,7 +495,7 @@ function blitCachedEnhanceAt(
   ensureCanvasBacking(canvas, width, height, dpr);
   const ctx = canvas.getContext("2d");
   if (!ctx) return false;
-  blitEnhanceFrame(ctx, frame, width, height);
+  if (!blitEnhanceFrame(ctx, frame, width, height)) return false;
   deferredClassicPreview = false;
   deferredAnime4kPreview = false;
   revealOverlay();
@@ -748,13 +757,27 @@ async function redraw() {
           return;
         }
         ensureCanvasSize();
-        blitEnhanceFrame(ctx, frame, width, height);
+        if (!blitEnhanceFrame(ctx, frame, width, height)) {
+          // Wrong-size / detached cache frame — keep base <img>, retry settle.
+          overlayReady.value = false;
+          scheduleRetry();
+          return;
+        }
         if (isAnime) deferredAnime4kPreview = false;
         else deferredClassicPreview = false;
         revealOverlayIfCurrent(width, height);
         scheduleEnhancePrefetch(width, height, dpr);
       } catch (error) {
         if (gen !== drawGen || isDetachedImageError(error) || isAnimatedImageSkip(error)) return;
+        // Cancelled / superseded while scrubbing — base <img> stays; retry shortly.
+        if (
+          error instanceof Error
+          && /enhance dropped|resample cancelled/.test(error.message)
+        ) {
+          overlayReady.value = false;
+          scheduleRetry();
+          return;
+        }
         if (isAnime) {
           const strength = props.profile as Anime4kProfile;
           if (!anime4k || anime4k.currentProfile !== strength) {

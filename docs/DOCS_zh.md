@@ -384,6 +384,8 @@ sequenceDiagram
 
 **支持打开：** 文件夹；`.zip` / `.cbz`；`.rar` / `.cbr`；实体 `.7z`；`.epub`；`.pdf`；无 DRM 的 `.mobi` / `.azw3` / `.azw`（不支持 KFX）。RAR/CBR/7z/PDF 等会解到或渲染到本地缓存，并上报解压进度；已就绪的页可先看。
 
+换书 / 关闭时：Rust `open_path` 会 `cancel` 上一会话的 archive backend；前端 `releaseReaderSessionResources()` 清空重采样 LRU、页面源 ImageBitmap、放大镜帧、神经超分队列/内存缓存，并取消 OCR（避免连开多本时 WebView 内存涨到崩溃）。
+
 ---
 
 ### B) 阅读模式与章节
@@ -475,8 +477,8 @@ flowchart LR
 2. Worker 只跑 WASM（[`crates/resample-wasm`](../crates/resample-wasm/)），不回退 JS 核；打包缺 `.wasm` 会直接失败以便暴露。
 3. **平均画素**：反复 2× box 金字塔逼近目标，再整数盒终步；锐化档再卷积锐化。**bicubic**：Keys a=−1.0、缩小时按比例拉大支撑（负瓣更强，文字应比 CSS「线性」更利；可能有轻微振铃）。**Lanczos-3**：可分离核，缩小时按比例拉大支撑。注：菜单「线性插补」实为 `<img>` + CSS `image-rendering: auto`，与 WASM 双三次不是同一管线。
 4. 为何 WASM 而非 Tauri 原生 Rust：图已在前端 `ImageData` 里；走 invoke 要整幅 RGBA 跨进程拷贝，内核快一点也往往被 IPC 吃掉。神经超分才走 Rust（ONNX + 磁盘缓存）。
-5. **体验**：先显示解码原图，重采样完成再盖 overlay；overlay 就绪后藏底图（避免透明图/滚动 `contain-top` 透底叠影）。拖进度条时 warm/卸载会 `cancelDisplayEnhance`，丢掉排队任务（进行中的那一枪 WASM 仍会跑完，结果丢弃）。
-6. **缓存 / DPI**：key 含 `profile|src|objectFit|dpr|layout|canvasW(|H)`；取缓存要求尺寸完全一致（禁止拉伸贴图）。Canvas 位图 = 设备像素；CSS 宽高显式设为 `bitmap/dpr`（不用 `inset:0`/`width:100%`），避免布局盒带小数时浏览器再缩放位图。布局边缘用 `round(edge×dpr)` 对齐设备像素。切换阅读模式会清空缓存。滚动条槽依赖全局 `.page-rotate`（`styles.css`），勿只放在 `PageView` 里（否则切到滚动后量错盒子）。
+5. **体验**：先显示解码原图，重采样完成再盖 overlay；overlay 就绪后藏底图（避免透明图/滚动 `contain-top` 透底叠影）。拖进度条时 warm/卸载会 `cancelDisplayEnhance`，丢掉排队任务（进行中的那一枪 WASM 仍会跑完，结果丢弃）。取消用 per-key generation，避免「取消后又入队」把旧 in-flight 结果误当作成功并写进 LRU。
+6. **缓存 / DPI**：key 含 `profile|src|objectFit|dpr|layout|canvasW|canvasH`（含 contain-top 高度，避免占位宽高比与定稿共用同一 key）；取缓存要求尺寸完全一致（禁止拉伸贴图）。Canvas 位图 = 设备像素；CSS 宽高显式设为 `bitmap/dpr`（不用 `inset:0`/`width:100%`），避免布局盒带小数时浏览器再缩放位图。布局边缘用 `round(edge×dpr)` 对齐设备像素。切换阅读模式会清空缓存。滚动条槽依赖全局 `.page-rotate`（`styles.css`），勿只放在 `PageView` 里（否则切到滚动后量错盒子）。
 
 **构建与对照**：
 

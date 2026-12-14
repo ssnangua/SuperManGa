@@ -44,3 +44,18 @@ export function releasePageSource(src: string) {
     }
   }
 }
+
+/** Drop every decoded page bitmap (book switch / close). Ignores outstanding refs. */
+export function clearPageSourceCache() {
+  for (const entry of cache.values()) {
+    const value = entry.value;
+    if (value && "close" in value) {
+      try {
+        value.close();
+      } catch {
+        // already closed
+      }
+    }
+  }
+  cache.clear();
+}

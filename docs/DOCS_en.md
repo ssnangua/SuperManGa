@@ -384,6 +384,8 @@ sequenceDiagram
 
 **Openable:** folders; `.zip` / `.cbz`; `.rar` / `.cbr`; solid `.7z`; `.epub`; `.pdf`; DRM-free `.mobi` / `.azw3` / `.azw` (no KFX). RAR/CBR/7z/PDF extract or render into cache with progress; ready pages can be viewed early.
 
+On book switch / close: Rust `open_path` cancels the previous archive backend; the frontend `releaseReaderSessionResources()` clears the resample LRU, page-source ImageBitmaps, magnifier frames, neural queue/memory cache, and cancels OCR (so opening many books in a row does not balloon WebView memory into a crash).
+
 ---
 
 ### B) Reading modes & chapters
@@ -475,8 +477,8 @@ flowchart LR
 2. The worker runs WASM only ([`crates/resample-wasm`](../crates/resample-wasm/)); there is no JS-kernel fallback — a missing `.wasm` should fail loudly.
 3. **Area-average**: repeated 2× box pyramid toward the target, then an integer-bin final step; sharp profiles add a sharpen pass. **bicubic**: Keys a=−1.0 with scale-aware support when downscaling (stronger negative lobes so glyphs stay sharper than CSS “bilinear”; light ringing possible). **Lanczos-3**: separable kernel with scale-aware support. Note: menu “Bilinear” is `<img>` + CSS `image-rendering: auto`, not the same pipeline as WASM bicubic.
 4. Why WASM instead of native Tauri Rust: pixels already live in frontend `ImageData`; an `invoke` round-trip copies full RGBA across processes and usually eats any kernel win. Neural SR is the path that belongs in Rust (ONNX + on-disk cache).
-5. **UX**: show the decoded original first, then cover with the overlay; hide the base once the overlay is ready (transparent sources / scroll `contain-top` letterboxing would otherwise stack). Scrubbing cancels via `cancelDisplayEnhance` on warm/unmount (queued jobs drop; one in-flight WASM call may still finish, then discard).
-6. **Cache / DPI**: key is `profile|src|objectFit|dpr|layout|canvasW(|H)`; lookups require an exact size match (no stretch blit). Canvas bitmaps are device pixels; CSS width/height are set explicitly to `bitmap/dpr` (not `inset:0` / `width:100%`) so a fractional layout box cannot CSS-scale the bitmap. Layout edges snap with `round(edge×dpr)`. Switching reading mode clears the cache. Scroll strips need the global `.page-rotate` rules in `styles.css` (do not keep them only on `PageView`, or scroll measures the wrong box after unmount).
+5. **UX**: show the decoded original first, then cover with the overlay; hide the base once the overlay is ready (transparent sources / scroll `contain-top` letterboxing would otherwise stack). Scrubbing cancels via `cancelDisplayEnhance` on warm/unmount (queued jobs drop; one in-flight WASM call may still finish, then discard). Cancel uses a per-key generation so a re-enqueue cannot revive an older in-flight result into the LRU.
+6. **Cache / DPI**: key is `profile|src|objectFit|dpr|layout|canvasW|canvasH` (height included for contain-top too, so placeholder aspect ratios do not share a key with the settled box); lookups require an exact size match (no stretch blit). Canvas bitmaps are device pixels; CSS width/height are set explicitly to `bitmap/dpr` (not `inset:0` / `width:100%`) so a fractional layout box cannot CSS-scale the bitmap. Layout edges snap with `round(edge×dpr)`. Switching reading mode clears the cache. Scroll strips need the global `.page-rotate` rules in `styles.css` (do not keep them only on `PageView`, or scroll measures the wrong box after unmount).
 
 **Build & benches**:
 
