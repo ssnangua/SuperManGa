@@ -96,7 +96,7 @@ SuperManGaData/
 
 |  | 機能 | 説明 |
 | :---: | --- | --- |
-| <img src="../src/assets/folder_open.svg" width="18" height="18" alt=""> | ローカル漫画 | フォルダ・圧縮ファイル・電子書籍を開く |
+| <img src="../src/assets/open.svg" width="18" height="18" alt=""> | ローカル漫画 | フォルダ・圧縮ファイル・電子書籍を開く |
 | <img src="../src/assets/mode_double_pages.svg" width="18" height="18" alt=""> | 単ページ / 見開き | ページ送り。従来の漫画向け |
 | <img src="../src/assets/mode_infinite_scrolling.svg" width="18" height="18" alt=""> | **縦スクロール** | 連続縦スクロール。Webtoon 向け |
 | <img src="../src/assets/direction_right_to_left.svg" width="18" height="18" alt=""> | 開き方向 | 左開き / 右開き（日本の漫画は右開きが多い） |

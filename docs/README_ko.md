@@ -96,7 +96,7 @@ SuperManGaData/
 
 |  | 기능 | 설명 |
 | :---: | --- | --- |
-| <img src="../src/assets/folder_open.svg" width="18" height="18" alt=""> | 로컬 만화 | 폴더·압축·전자책 열기 |
+| <img src="../src/assets/open.svg" width="18" height="18" alt=""> | 로컬 만화 | 폴더·압축·전자책 열기 |
 | <img src="../src/assets/mode_double_pages.svg" width="18" height="18" alt=""> | 단페이지 / 양페이지 | 페이지 넘김. 전통 만화에 적합 |
 | <img src="../src/assets/mode_infinite_scrolling.svg" width="18" height="18" alt=""> | **세로 스크롤** | 연속 세로 스크롤. 웹툰에 적합 |
 | <img src="../src/assets/direction_right_to_left.svg" width="18" height="18" alt=""> | 넘김 방향 | 좌→우 / 우→좌 (일본 만화는 보통 우→좌) |

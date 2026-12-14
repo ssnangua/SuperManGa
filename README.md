@@ -96,7 +96,7 @@ SuperManGaData/
 
 |  | 功能 | 说明 |
 | :---: | --- | --- |
-| <img src="./src/assets/folder_open.svg" width="18" height="18" alt=""> | 本地漫画阅读 | 打开文件夹、压缩包或电子书 |
+| <img src="./src/assets/open.svg" width="18" height="18" alt=""> | 本地漫画阅读 | 打开文件夹、压缩包或电子书 |
 | <img src="./src/assets/mode_double_pages.svg" width="18" height="18" alt=""> | 单页 / 双页 | 页式翻页，适合传统漫画 |
 | <img src="./src/assets/mode_infinite_scrolling.svg" width="18" height="18" alt=""> | **条漫滚动** | 纵向连续滚动，适合条漫 |
 | <img src="./src/assets/direction_right_to_left.svg" width="18" height="18" alt=""> | 开页方向 | 左开 / 右开（日漫通常为右开） |

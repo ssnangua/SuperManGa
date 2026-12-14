@@ -96,7 +96,7 @@ SuperManGaData/
 
 |  | Feature | Notes |
 | :---: | --- | --- |
-| <img src="../src/assets/folder_open.svg" width="18" height="18" alt=""> | Local manga reading | Open folders, archives, or e-books |
+| <img src="../src/assets/open.svg" width="18" height="18" alt=""> | Local manga reading | Open folders, archives, or e-books |
 | <img src="../src/assets/mode_double_pages.svg" width="18" height="18" alt=""> | Single / double page | Page-based reading for traditional manga |
 | <img src="../src/assets/mode_infinite_scrolling.svg" width="18" height="18" alt=""> | **Webtoon scroll** | Continuous vertical scroll for webtoons |
 | <img src="../src/assets/direction_right_to_left.svg" width="18" height="18" alt=""> | Reading direction | LTR / RTL (Japanese manga is often RTL) |
