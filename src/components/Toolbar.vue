@@ -204,6 +204,13 @@ const scrubbing = ref(false);
 const editingFitParam = ref(false);
 const fitParamText = ref("");
 const fitParamInput = ref<HTMLInputElement | null>(null);
+/** Drag-scrub fit width / scale; click without move still opens the input. */
+const FIT_PARAM_DRAG_SLOP = 4;
+let fitParamPointerId = -1;
+let fitParamStartX = 0;
+let fitParamStartValue = 0;
+let fitParamMoved = false;
+const fitParamScrubbing = ref(false);
 const editingPage = ref(false);
 const pageText = ref("");
 const pageInput = ref<HTMLInputElement | null>(null);
@@ -260,6 +267,86 @@ function beginFitParam() {
     fitParamInput.value?.focus();
     fitParamInput.value?.select();
   });
+}
+
+function fitParamDisplayValue(): number {
+  if (fit.value.fitMode === "fixedWidth") return fit.value.fitFixedWidth;
+  return Math.round(fit.value.fitOriginalScale * 100);
+}
+
+function applyFitParamDisplay(value: number) {
+  const current = modeFit();
+  if (current.fitMode === "fixedWidth") {
+    current.fitFixedWidth = normalizeFitFixedWidth(value);
+  } else if (current.fitMode === "originalScale") {
+    current.fitOriginalScale = normalizeFitOriginalScale(value / 100);
+  }
+}
+
+function endFitParamScrub(el: HTMLElement | null, pointerId: number) {
+  if (fitParamPointerId !== pointerId) return;
+  fitParamPointerId = -1;
+  fitParamScrubbing.value = false;
+  document.documentElement.style.removeProperty("cursor");
+  if (el?.hasPointerCapture(pointerId)) {
+    try {
+      el.releasePointerCapture(pointerId);
+    } catch {
+      /* already released */
+    }
+  }
+}
+
+function onFitParamPointerDown(event: PointerEvent) {
+  if (event.button !== 0 || editingFitParam.value) return;
+  const el = event.currentTarget;
+  if (!(el instanceof HTMLElement)) return;
+  fitParamPointerId = event.pointerId;
+  fitParamStartX = event.clientX;
+  fitParamStartValue = fitParamDisplayValue();
+  fitParamMoved = false;
+  fitParamScrubbing.value = false;
+  try {
+    el.setPointerCapture(event.pointerId);
+  } catch {
+    /* ignore */
+  }
+  event.preventDefault();
+}
+
+function onFitParamPointerMove(event: PointerEvent) {
+  if (fitParamPointerId !== event.pointerId) return;
+  const dx = event.clientX - fitParamStartX;
+  if (!fitParamMoved && Math.abs(dx) < FIT_PARAM_DRAG_SLOP) return;
+  if (!fitParamMoved) {
+    fitParamMoved = true;
+    fitParamScrubbing.value = true;
+    document.documentElement.style.cursor = "ew-resize";
+  }
+  const mode = fit.value.fitMode;
+  if (mode === "fixedWidth") {
+    // ~2px width per mouse px, snap to 10 (matches input step).
+    applyFitParamDisplay(fitParamStartValue + Math.round((dx * 2) / 10) * 10);
+  } else if (mode === "originalScale") {
+    // 1% per mouse px.
+    applyFitParamDisplay(fitParamStartValue + Math.round(dx));
+  }
+}
+
+function onFitParamPointerUp(event: PointerEvent) {
+  if (fitParamPointerId !== event.pointerId) return;
+  const el = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  const openEditor = !fitParamMoved;
+  endFitParamScrub(el, event.pointerId);
+  fitParamMoved = false;
+  if (openEditor) beginFitParam();
+}
+
+function onFitParamPointerCancel(event: PointerEvent) {
+  if (fitParamPointerId !== event.pointerId) return;
+  const el = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  endFitParamScrub(el, event.pointerId);
+  fitParamMoved = false;
 }
 
 function applyFitParamFromEvent(event?: Event) {
@@ -563,6 +650,10 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointermove", onPointerMove);
   window.removeEventListener("pointerout", onPointerOut);
   document.removeEventListener("pointerdown", onPointerDownOutside);
+  if (fitParamPointerId >= 0) {
+    endFitParamScrub(null, fitParamPointerId);
+    fitParamMoved = false;
+  }
   closePopups();
   hideAppTip();
   rotateGuide.value = false;
@@ -886,7 +977,11 @@ const showSeek = computed(() => {
             v-if="showFitParam && !editingFitParam"
             type="button"
             class="text fit-param"
-            @click="beginFitParam"
+            :class="{ scrubbing: fitParamScrubbing }"
+            @pointerdown="onFitParamPointerDown"
+            @pointermove="onFitParamPointerMove"
+            @pointerup="onFitParamPointerUp"
+            @pointercancel="onFitParamPointerCancel"
           >
             <span class="fit-param-number" :class="fit.fitMode === 'fixedWidth' ? 'digits-5' : 'digits-3'">{{ fitParamLabel }}</span>
             <span class="fit-param-suffix">{{ fitParamSuffix }}</span>
@@ -1516,14 +1611,19 @@ const showSeek = computed(() => {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--chrome-ink);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
 }
 
-.toolbar button.fit-param:hover {
+.toolbar button.fit-param:hover,
+.toolbar button.fit-param.scrubbing {
   background: transparent;
   color: var(--chrome-ink);
 }
 
-.toolbar button.fit-param:hover .fit-param-number {
+.toolbar button.fit-param:hover .fit-param-number,
+.toolbar button.fit-param.scrubbing .fit-param-number {
   color: var(--chrome-active);
 }
 
