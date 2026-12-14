@@ -284,7 +284,15 @@ function clearAlt() {
 <template>
   <div
     class="app"
-    :class="{ 'show-bounds': altDown, dropping, fullscreen, 'chrome-overlay': chromeOverlay, 'idle-pointer': chromeOverlay && pointerIdle, 'magnifier-on': magnifierOn }"
+    :class="{
+      'show-bounds': altDown,
+      dropping,
+      fullscreen,
+      'chrome-overlay': chromeOverlay,
+      'idle-pointer': chromeOverlay && pointerIdle,
+      'magnifier-on': magnifierOn,
+      'stage-grid': thumbnailsOpen || bookDirOpen,
+    }"
     :style="{ background: settings.backgroundColor }"
   >
     <TitleBar :revealed="!chromeOverlay || chromeTop" />
@@ -565,19 +573,19 @@ function clearAlt() {
   cursor: none !important;
 }
 
-/* Magnifier: hide cursor over the stage; keep scrollbar / drag cursors. */
-.app.magnifier-on .stage,
-.app.magnifier-on .stage * {
+/* Magnifier: hide cursor over the reading stage (not thumbs / book-dir grids). */
+.app.magnifier-on:not(.stage-grid) .stage,
+.app.magnifier-on:not(.stage-grid) .stage * {
   cursor: none !important;
 }
 
-.app.magnifier-on .stage .overlay-sb,
-.app.magnifier-on .stage .overlay-sb * {
+.app.magnifier-on:not(.stage-grid) .stage .overlay-sb,
+.app.magnifier-on:not(.stage-grid) .stage .overlay-sb * {
   cursor: default !important;
 }
 
-html.grabbing .app.magnifier-on .stage,
-html.grabbing .app.magnifier-on .stage * {
+html.grabbing .app.magnifier-on:not(.stage-grid) .stage,
+html.grabbing .app.magnifier-on:not(.stage-grid) .stage * {
   cursor: grabbing !important;
 }
 

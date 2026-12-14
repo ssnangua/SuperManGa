@@ -1374,11 +1374,15 @@ function ocrPagesEqual(a: number[], b: number[] | undefined) {
 
 /** Drop in-flight OCR/translate so a page turn can start the new page immediately. */
 function cancelInFlightOcr() {
+  const hadWork =
+    ocrEnsureRunning || ocrEnsureQueued || ocrBusy.value || ocrRunningIndex.value != null;
   ocrEnsureGen += 1;
   ocrEnsureRunning = false;
   ocrEnsureQueued = false;
   ocrRunningIndex.value = null;
   ocrBusy.value = false;
+  // Always bump gen so late results drop; only log/invoke when something was running.
+  if (!hadWork) return;
   console.info("[ocr]", "cancel");
   if (inTauri()) {
     void invoke("cancel_ocr_translate").catch(() => {});
