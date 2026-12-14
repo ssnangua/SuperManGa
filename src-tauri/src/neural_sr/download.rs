@@ -11,17 +11,6 @@ use super::ProgressEvent;
 
 pub use crate::http::NetworkConfig;
 
-pub(crate) fn build_agent(cfg: &NetworkConfig) -> Result<ureq::Agent, String> {
-    http::agent_from_config(cfg, Duration::from_secs(120))
-}
-
-pub(crate) fn build_agent_with_timeout(
-    cfg: &NetworkConfig,
-    timeout: Duration,
-) -> Result<ureq::Agent, String> {
-    http::agent_from_config(cfg, timeout)
-}
-
 pub fn download_to_file_with_options(
     app: &AppHandle,
     kind: &str,

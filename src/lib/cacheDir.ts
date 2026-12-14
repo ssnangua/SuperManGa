@@ -49,6 +49,16 @@ export async function clearComicCache(): Promise<void> {
   await invoke("clear_comic_cache");
 }
 
+export async function coverCacheStatus(): Promise<{ bytes: number }> {
+  if (!inTauri()) return { bytes: 0 };
+  return invoke<{ bytes: number }>("cover_cache_status");
+}
+
+export async function clearCoverCache(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("clear_cover_cache");
+}
+
 export async function ocrCacheStatus(): Promise<{ bytes: number }> {
   if (!inTauri()) return { bytes: 0 };
   return invoke<{ bytes: number }>("ocr_cache_status");

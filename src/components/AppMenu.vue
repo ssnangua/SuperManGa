@@ -30,6 +30,7 @@ withDefaults(
   border: 1px solid var(--line);
   background: var(--popup);
   box-shadow: var(--popup-shadow);
+  color: var(--popup-ink);
 }
 
 .app-menu.sub {
@@ -98,6 +99,10 @@ withDefaults(
   justify-content: flex-start;
   gap: 6px;
   padding: var(--control-pad-y) var(--control-pad-x);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   font-size: 13px;
   line-height: 18px;
   text-align: left;
@@ -197,6 +202,8 @@ withDefaults(
 
 .app-menu button:hover:not(:disabled),
 .app-menu button.is-hot:not(:disabled) {
+  border: none;
+  border-color: transparent;
   color: var(--chrome-active);
   background: var(--chrome-hover);
 }
@@ -205,22 +212,28 @@ withDefaults(
   transition: none;
 }
 
-.menubar .app-menu button.on:not(:disabled),
-.menubar .app-menu button.on:hover:not(:disabled),
-.menubar .app-menu button.on.is-hot:not(:disabled) {
+.app-menu button.on:not(:disabled),
+.app-menu button.on:hover:not(:disabled),
+.app-menu button.on.is-hot:not(:disabled) {
   color: var(--accent);
   font-weight: 600;
 }
 
-.menubar .app-menu button.on .key,
-.menubar .app-menu button.on:hover .key,
-.menubar .app-menu button.on.is-hot .key {
+.app-menu button.on:hover:not(:disabled),
+.app-menu button.on.is-hot:not(:disabled) {
+  background: var(--chrome-hover);
+}
+
+.app-menu button.on .key,
+.app-menu button.on:hover .key,
+.app-menu button.on.is-hot .key {
   font-weight: 400;
 }
 
 .app-menu button:disabled {
   opacity: 0.38;
   cursor: default;
+  border: none;
   background: transparent;
   color: inherit;
 }

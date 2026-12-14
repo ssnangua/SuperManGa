@@ -20,6 +20,7 @@ export type ShortcutActionId =
   | "fullscreen"
   | "panel"
   | "thumbnails"
+  | "bookDir"
   | "magnifier"
   | "bookmark"
   | "rotate"
@@ -69,6 +70,7 @@ export const SHORTCUT_ACTIONS: readonly ShortcutAction[] = [
   { id: "rotateCcw", labelKey: "rotateCcw", icon: "rotate", needsComic: true },
   { id: "bookmark", labelKey: "shortcutBookmarkToggle", icon: "bookmarkOn", needsComic: true },
   { id: "thumbnails", labelKey: "shortcutThumbnailsToggle", icon: "thumb", needsComic: true },
+  { id: "bookDir", labelKey: "shortcutBookDirToggle", icon: "folderDots", needsComic: true },
   { id: "minimalist", labelKey: "minimalist", icon: "minimalist" },
   { id: "fullscreen", labelKey: "fullscreen", icon: "full" },
   /** Hidden from panel; binding + handler remain. */
@@ -109,6 +111,7 @@ const DEFAULT_SHORTCUTS_WIN: ShortcutBindingMap = {
   fullscreen: "F11",
   panel: "S",
   thumbnails: "T",
+  bookDir: "D",
   magnifier: "Z",
   bookmark: "B",
   rotate: "R",

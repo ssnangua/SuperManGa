@@ -6,8 +6,10 @@ import { type MessageKey } from "../i18n";
 import { notifyError, notifyInfo, notifySuccess } from "../lib/appToast";
 import {
   clearComicCache,
+  clearCoverCache,
   clearOcrCache,
   comicCacheStatus,
+  coverCacheStatus,
   getCacheDir,
   getDefaultDataDir,
   migrateCacheDir,
@@ -73,6 +75,7 @@ const settingsHasYScroll = ref(false);
 let tabScrollerObserver: ResizeObserver | null = null;
 const manifestBusy = ref(false);
 const comicCacheBytes = ref(0);
+const coverCacheBytes = ref(0);
 const upscaledCacheBytes = ref(0);
 const ocrCacheBytes = ref(0);
 
@@ -184,16 +187,19 @@ async function refreshCacheDir() {
 async function refreshDataCacheSizes() {
   if (!inTauri()) {
     comicCacheBytes.value = 0;
+    coverCacheBytes.value = 0;
     upscaledCacheBytes.value = 0;
     ocrCacheBytes.value = 0;
     return;
   }
-  const [comicStatus, upscaledStatus, ocrStatus] = await Promise.all([
+  const [comicStatus, coverStatus, upscaledStatus, ocrStatus] = await Promise.all([
     comicCacheStatus().catch(() => ({ bytes: 0 })),
+    coverCacheStatus().catch(() => ({ bytes: 0 })),
     neuralResultsStatus().catch(() => ({ bytes: 0 })),
     ocrCacheStatus().catch(() => ({ bytes: 0 })),
   ]);
   comicCacheBytes.value = comicStatus.bytes;
+  coverCacheBytes.value = coverStatus.bytes;
   upscaledCacheBytes.value = upscaledStatus.bytes;
   ocrCacheBytes.value = ocrStatus.bytes;
 }
@@ -220,6 +226,21 @@ async function onClearComicCache() {
     await clearComicCache();
     await refreshDataCacheSizes();
     notifySuccess(t("comicCacheCleared"));
+  } catch (error) {
+    notifyError(String(error));
+  }
+}
+
+async function onClearCoverCache() {
+  if (!inTauri()) {
+    notifyError(t("desktopOnly"));
+    return;
+  }
+  if (!(await confirmClearCache("coverCacheConfirm"))) return;
+  try {
+    await clearCoverCache();
+    await refreshDataCacheSizes();
+    notifySuccess(t("coverCacheCleared"));
   } catch (error) {
     notifyError(String(error));
   }
@@ -559,6 +580,21 @@ async function applyAssociations() {
               </div>
             </div>
             <p class="settings-hint">{{ t("comicCacheHint") }}</p>
+            <div class="form-row form-row-label-wide">
+              <span>{{ t("coverCache") }}</span>
+              <div class="action-with-size">
+                <span v-if="coverCacheBytes > 0" class="size-hint muted">{{ formatBytes(coverCacheBytes) }}</span>
+                <AppButton
+                  plain
+                  type="warning"
+                  type-on-hover
+                  :disabled="coverCacheBytes <= 0"
+                  @click="onClearCoverCache"
+                >
+                  {{ t("clearCache") }}
+                </AppButton>
+              </div>
+            </div>
             <div class="form-row form-row-label-wide">
               <span>{{ t("upscaledImageCache") }}</span>
               <div class="action-with-size">

@@ -50,6 +50,8 @@ import regexp from "../assets/regexp.svg?raw";
 import edit from "../assets/edit.svg?raw";
 import move from "../assets/move.svg?raw";
 import folderOpen from "../assets/folder_open.svg?raw";
+import folderDots from "../assets/folder_dots.svg?raw";
+import lock from "../assets/lock.svg?raw";
 import rotate from "../assets/rotate.svg?raw";
 import keyboard from "../assets/keyboard.svg?raw";
 import open from "../assets/open.svg?raw";
@@ -74,6 +76,9 @@ import convert from "../assets/convert.svg?raw";
 import itemHeader from "../assets/item_header.svg?raw";
 import itemFooter from "../assets/item_footer.svg?raw";
 import location from "../assets/location.svg?raw";
+import arrowLeft from "../assets/arrow_left.svg?raw";
+import arrowRight from "../assets/arrow_right.svg?raw";
+import arrowUp from "../assets/arrow_up.svg?raw";
 
 import { computed } from "vue";
 
@@ -136,6 +141,8 @@ const assets: Record<string, string> = {
   edit: normalizeSvg(edit),
   move: normalizeSvg(move),
   folderOpen: normalizeSvg(folderOpen),
+  folderDots: normalizeSvg(folderDots),
+  lock: normalizeSvg(lock),
   rotate: normalizeSvg(rotate),
   keyboard: normalizeSvg(keyboard),
   open: normalizeSvg(open),
@@ -160,6 +167,9 @@ const assets: Record<string, string> = {
   itemHeader: normalizeSvg(itemHeader),
   itemFooter: normalizeSvg(itemFooter),
   location: normalizeSvg(location),
+  arrowLeft: normalizeSvg(arrowLeft),
+  arrowRight: normalizeSvg(arrowRight),
+  arrowUp: normalizeSvg(arrowUp),
 };
 
 const props = withDefaults(

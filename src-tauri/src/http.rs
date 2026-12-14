@@ -128,21 +128,12 @@ pub fn agent_with_timeout(timeout: Duration) -> Result<ureq::Agent, String> {
     build_agent_from_cfg(&network_config(), timeout)
 }
 
-pub fn agent() -> Result<ureq::Agent, String> {
-    agent_with_timeout(Duration::from_secs(120))
-}
-
 /// Same as [`agent_with_timeout`], but loopback URLs always go direct.
 pub fn agent_for_url(url: &str, timeout: Duration) -> Result<ureq::Agent, String> {
     if is_loopback_url(url) {
         return Ok(direct_agent(timeout));
     }
     agent_with_timeout(timeout)
-}
-
-/// Build an agent from an explicit config (proxy test / temporary override).
-pub fn agent_from_config(cfg: &NetworkConfig, timeout: Duration) -> Result<ureq::Agent, String> {
-    build_agent_from_cfg(cfg, timeout)
 }
 
 /// Build an agent for `url` from an explicit config (loopback still bypasses).

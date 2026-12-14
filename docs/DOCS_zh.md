@@ -28,7 +28,7 @@ SuperManGa 是 **Vue 3 + Tauri 2** 的桌面应用：一次打开一个文件夹
 | 桌面壳 | Tauri 2、Rust |
 | 原生依赖 | pdfium（按平台拉取）、ONNX Runtime（按需下载）、UnRAR（RAR/CBR） |
 
-图片通过自定义协议按页返回（Windows / Android：`http://comic.localhost`；其他平台：`comic://localhost`）。超分结果同理走 `neural` 协议。
+图片通过自定义协议按页返回（Windows / Android：`http://comic.localhost`；其他平台：`comic://localhost`）。超分结果同理走 `neural` 协议；书籍目录封面 / 类型图标走 `cover` 协议（同上，Win/Android 为 `http://cover.localhost`）。
 
 文件关联、右键菜单、WebView2 检测、Windows Media OCR 等为 Windows 专用能力。主实例互斥在各桌面平台均有。
 
@@ -257,13 +257,14 @@ SuperManGa/
 │   ├── App.vue
 │   ├── reader.ts             # 阅读状态、打开漫画、设置、快捷键等核心逻辑
 │   ├── i18n.ts               # 五语言文案
-│   ├── components/           # UI（阅读视图、设置、OCR/神经资源对话框；共享 App* 控件等）
+│   ├── components/           # UI（阅读视图、书籍目录视图、设置、OCR/神经资源对话框；共享 App* 控件等）
 │   ├── composables/
 │   ├── assets/
 │   └── lib/
 │       ├── ocr/              # 检测器/引擎 catalog、可用性、翻译队列
 │       ├── render/           # 神经超分、重采样 worker、纹理限制等
 │       ├── translation/      # 翻译提供商类型、默认值、字体
+│       ├── bookDir.ts        # 书籍目录 list / 封面 URL / 面包屑
 │       ├── chapters.ts / chapterRules.ts / bookmarks.ts
 │       └── updateCheck.ts
 └── src-tauri/
@@ -274,11 +275,12 @@ SuperManGa/
     ├── resources/pdfium/     # fetch 产物（gitignore 常见）
     └── src/
         ├── main.rs / lib.rs  # 入口：协议注册、invoke、setup
-        ├── commands.rs       # open_path、书签、系统信息等
+        ├── commands.rs       # open_path、书签、list_book_dir、系统信息等
         ├── open.rs           # 启动参数 / 打开队列
-        ├── protocol.rs       # comic / neural URI scheme 响应
+        ├── protocol.rs       # comic / neural / cover URI scheme 响应
         ├── state.rs
         ├── app_cache.rs      # SuperManGaData 根路径与子目录
+        ├── book_dir.rs       # 书籍目录列表、封面 peek/压缩、类型图标
         ├── secrets.rs        # 翻译密钥（keyring + 文件回退）
         ├── instance.rs       # 主实例互斥（Win 互斥 / Unix flock）
         ├── ui_bus.rs         # 阅读器间 theme/locale 同步（IPC 与 data-root.json 同级）
@@ -406,6 +408,42 @@ flowchart TD
 ```
 
 书签由 Rust `load_bookmarks` / `save_bookmarks` / `delete_bookmarks` 读写漫画路径旁的 `.smbookmarks` 文件。
+
+---
+
+### B′) 书籍目录（bookDir）
+
+与「书架」功能区分：当前 **bookDir** 是阅读器内的**同级目录浏览**（UI 文案仍称「书籍目录」），不是独立书架宿主。
+
+| 项 | 说明 |
+|---|---|
+| 入口 | 工具栏按钮 / 快捷键 `D`（`shortcut` id：`bookDir`）；与缩略图互斥 |
+| 状态 | `reader.ts`：`bookDirOpen`、`bookDirPath`、`bookDirHasCurrent`、`bookDirLocateRequest` |
+| 前端 | [`BookDirView.vue`](../src/components/BookDirView.vue)、[`lib/bookDir.ts`](../src/lib/bookDir.ts) |
+| 后端 | [`book_dir.rs`](../src-tauri/src/book_dir.rs)：`list_book_dir`、`peek_book_cover`、`file_type_icon` |
+| 协议 | `cover`（封面 WebP / 原图 peek、扩展名类型图标）；键形如 `covers/…`、`type-icons/…` |
+
+```mermaid
+flowchart TD
+  TB[工具栏 / 快捷键 D] --> TOG[toggleBookDir]
+  TOG --> DIR[bookDirPath = 当前漫画父目录]
+  DIR --> LIST[list_book_dir]
+  LIST --> GRID[BookDirView 虚拟网格]
+  GRID --> PEEK[peek_book_cover]
+  PEEK -->|先返回 .src.*| RAW[前端显示原图]
+  PEEK --> COMP[后台压 WebP]
+  COMP --> EVT[book-dir-cover-ready]
+  EVT --> STACK[叠层预加载 WebP 后盖住原图]
+  STACK --> DEL[删除磁盘 .src.*]
+```
+
+要点：
+
+- **列表**：可打开的压缩包 / 电子书 / 子文件夹；面包屑 + 后退 / 前进 / 上层；右键进入 / 打开 / 在资源管理器中显示。
+- **封面**：先 peek 原图尽快上屏；异步压成 WebP 后发 `book-dir-cover-ready`；前端用原图垫底、WebP 叠层（类似 `PageMedia`），就绪后再删 raw，避免缓存虚胖与换图闪烁。加密包可试密码本（不碰阅读会话）。
+- **类型图标**：按扩展名（及文件夹哨兵）缓存到 `type-icon-cache/`；Windows 取壳图标，其它平台尽力或回退。启动后在空闲时对阅读器支持的扩展名 + 文件夹强制重取一次（应对用户改默认打开方式后图标变化）。
+- **定位**：打开目录后滚到当前漫画；极简 / 全屏下面包屑与菜单栏同浮层收起 / 弹出（`chromeTop`），避免被顶栏挡住。
+- **缩略图尺寸**：与缩略图视图共用 `settings.thumbSize` 等展示选项。
 
 ---
 
@@ -537,12 +575,14 @@ SuperManGaData/
 ├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
 ├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
 ├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化
+├── cover-cache/         # 书籍目录封面 peek（WebP；短暂 .src.*）
+├── type-icon-cache/     # 书籍目录文件类型 / 文件夹壳图标
 ├── upscaled-cache/      # 超分图片结果
 ├── ocr-cache/           # 每页 OCR（+翻译）JSON
 └── convert-tmp/         # 批量转换临时目录
 ```
 
-`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive，磁盘严格拆成 `settings`（`AppSettings`）与 `reader`（`ReaderPrefs`）。共享项变更才广播 `settingsChanged`，对端只合并 `settings`。`reader.translation` 为当前服务商 / OCR / 检测器 / 语言及文字叠层样式；`settings.translation` 为密钥与各服务配置等。设置 → 常规可启用共用「密码本」（`settings.passwordBook` / `passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。
+`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive，磁盘严格拆成 `settings`（`AppSettings`）与 `reader`（`ReaderPrefs`）。共享项变更才广播 `settingsChanged`，对端只合并 `settings`。`reader.translation` 为当前服务商 / OCR / 检测器 / 语言及文字叠层样式；`settings.translation` 为密钥与各服务配置等。`ReaderPrefs` 含阅读画布 `backgroundColor`，并以 `themeBackgroundColors.{dark,light}` 分别记住亮 / 暗主题下的自定义背景（切主题时保存 / 恢复，避免被默认黑白冲掉）。设置 → 常规可启用共用「密码本」（`settings.passwordBook` / `passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
 
 共享前端控件（`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon` 等）走 Element 风格 API：`AppButton` 支持 `type` / `plain` / `text` / `link`、`typeOnHover`（默认色，悬停再套 type）、`underline`；危险清空类操作常用 `plain` + `type="warning"` + `typeOnHover`。`AppIcon` 用 CSS 变量 `--icon-size` 定尺寸（父级可覆盖；`size` prop 仅在显式传入时写入变量），raw SVG 经 `normalizeSvg` 去 xml/宽高。按钮焦点环仅 `:focus-visible`（键盘），鼠标点击不留强调边框。
 
@@ -596,7 +636,8 @@ sequenceDiagram
 | 能力 | Windows | macOS | Linux | 备注 |
 |---|:---:|:---:|:---:|---|
 | 阅读核心（打开 / 翻页 / 章节 / 书签） | ✓ | ✓ | ✓ | |
-| `comic` / `neural` 协议 | ✓ | ✓ | ✓ | **Origin 不同**：Win/Android 为 `http://*.localhost`；其他为 `scheme://localhost` |
+| `comic` / `neural` / `cover` 协议 | ✓ | ✓ | ✓ | **Origin 不同**：Win/Android 为 `http://*.localhost`；其他为 `scheme://localhost` |
+| 书籍目录类型图标 | ✓ | 尽力 | 尽力 | Win 壳图标完整；其它平台可能回退 |
 | pdfium | ✓ | ✓ | ✓ | `fetch-pdfium` / CI 按目标 triple 拉取 |
 | 系统字体列表 | ✓ | ✓ | ✓ | |
 | 多数 OCR（manga-ocr、Paddle、MIT-48、EasyOCR） | ✓ | ✓ | ✓ | 需 ORT + 资源包 |

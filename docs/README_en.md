@@ -103,6 +103,7 @@ SuperManGaData/
 | <img src="../src/assets/fit_contain.svg" width="18" height="18" alt=""> | Zoom modes | Fit window / original / fixed width / scale |
 | <img src="../src/assets/play.svg" width="18" height="18" alt=""> | Playback | Timed scroll / page turn |
 | <img src="../src/assets/thumb.svg" width="18" height="18" alt=""> | Thumbnail view | Grid of all pages |
+| <img src="../src/assets/folder_dots.svg" width="18" height="18" alt=""> | Book directory view | Thumbnail grid of books in the folder (easy to switch books) |
 | <img src="../src/assets/minimalist_view_enter.svg" width="18" height="18" alt=""> | Minimal view | **Focus on reading** — content fills the window |
 | <img src="../src/assets/fullscreen_enter.svg" width="18" height="18" alt=""> | Fullscreen | **Immersive reading** |
 | <img src="../src/assets/image.svg" width="18" height="18" alt=""> | Image resampling | Linear / bicubic / Lanczos / area average + sharpen |

@@ -103,6 +103,7 @@ SuperManGaData/
 | <img src="../src/assets/fit_contain.svg" width="18" height="18" alt=""> | 확대 모드 | 창 맞춤 / 원본 / 고정 폭 / 배율 |
 | <img src="../src/assets/play.svg" width="18" height="18" alt=""> | 재생 | 타이머 스크롤 / 자동 넘김 |
 | <img src="../src/assets/thumb.svg" width="18" height="18" alt=""> | 썸네일 | 전체 페이지 격자 보기 |
+| <img src="../src/assets/folder_dots.svg" width="18" height="18" alt=""> | 도서 디렉터리 | 폴더의 책을 격자 표시 (작품 전환에 편리) |
 | <img src="../src/assets/minimalist_view_enter.svg" width="18" height="18" alt=""> | 미니멀 보기 | **독서에 집중**. 읽기 영역 최대화 |
 | <img src="../src/assets/fullscreen_enter.svg" width="18" height="18" alt=""> | 전체 화면 | **몰입 독서** |
 | <img src="../src/assets/image.svg" width="18" height="18" alt=""> | 이미지 리샘플링 | 선형 / 바이큐빅 / Lanczos / 영역 평균 + 샤픈 |

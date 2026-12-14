@@ -9,6 +9,8 @@
 //! - `reader.json`    settings / reader / convert / window (plugin-store)
 //! - `history.json`   recent-open list (plugin-store; high churn)
 //! - `comic-cache/`   archive extract / PDF render pages
+//! - `cover-cache/`   book directory cover peeks
+//! - `type-icon-cache/` shell filetype / folder icons for book directory names
 //! - `convert-tmp/`   batch convert scratch (user-driven temp, migrates with data root)
 //! - `data/`          versioned runtime / detector / OCR / neural packs + manifest.json
 //! - `upscaled-cache/` neural upscale results
@@ -32,6 +34,8 @@ pub const DIR_CONVERT: &str = "convert-tmp";
 pub const DIR_DATA: &str = "data";
 pub const DIR_UPSCALED: &str = "upscaled-cache";
 pub const DIR_OCR_CACHE: &str = "ocr-cache";
+pub const DIR_COVER: &str = "cover-cache";
+pub const DIR_TYPE_ICON: &str = "type-icon-cache";
 pub const DIR_PDFIUM: &str = "pdfium";
 pub const DIR_IPC: &str = "ipc";
 pub const STORE_FILE: &str = "reader.json";
@@ -47,6 +51,8 @@ const ALL_SUBDIRS: &[&str] = &[
     DIR_DATA,
     DIR_UPSCALED,
     DIR_OCR_CACHE,
+    DIR_COVER,
+    DIR_TYPE_ICON,
     DIR_PDFIUM,
 ];
 
@@ -418,6 +424,31 @@ pub fn comic_cache_status(app: AppHandle) -> Result<DirBytesStatus, String> {
 #[tauri::command]
 pub fn clear_comic_cache(app: AppHandle) -> Result<(), String> {
     clear_named_subdir(&app, DIR_COMIC)
+}
+
+pub fn cover_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = resolve_root(app)?.join(DIR_COVER);
+    fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    Ok(dir)
+}
+
+pub fn type_icon_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = resolve_root(app)?.join(DIR_TYPE_ICON);
+    fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    Ok(dir)
+}
+
+#[tauri::command]
+pub fn cover_cache_status(app: AppHandle) -> Result<DirBytesStatus, String> {
+    let dir = resolve_root(&app)?.join(DIR_COVER);
+    Ok(DirBytesStatus {
+        bytes: dir_size(&dir),
+    })
+}
+
+#[tauri::command]
+pub fn clear_cover_cache(app: AppHandle) -> Result<(), String> {
+    clear_named_subdir(&app, DIR_COVER)
 }
 
 #[tauri::command]

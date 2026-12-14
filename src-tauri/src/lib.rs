@@ -2,6 +2,7 @@ mod app_cache;
 mod app_log;
 mod archive;
 mod association;
+mod book_dir;
 mod commands;
 mod convert;
 mod data_packs;
@@ -74,6 +75,13 @@ pub fn run() {
                 responder.respond(response);
             });
         })
+        .register_asynchronous_uri_scheme_protocol("cover", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            std::thread::spawn(move || {
+                let response = protocol::cover_respond(&app, request.uri());
+                responder.respond(response);
+            });
+        })
         .setup(move |app| {
             if let Some((spec, req)) = tool_host {
                 // Tool hosts are not reader instances — never claim primary or restore main.
@@ -110,6 +118,8 @@ pub fn run() {
             app_cache::migrate_cache_dir,
             app_cache::comic_cache_status,
             app_cache::clear_comic_cache,
+            app_cache::cover_cache_status,
+            app_cache::clear_cover_cache,
             app_cache::ocr_cache_status,
             app_cache::clear_ocr_cache,
             app_log::append_log,
@@ -141,6 +151,9 @@ pub fn run() {
             commands::apply_file_associations,
             commands::path_stamp,
             commands::path_is_dir,
+            commands::list_book_dir,
+            commands::peek_book_cover,
+            commands::file_type_icon,
             commands::copy_image_to_clipboard,
             commands::relaunch_app,
             update::check_app_update,

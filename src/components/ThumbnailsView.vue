@@ -531,11 +531,7 @@ watch(
   min-width: 0;
   min-height: 0;
   padding: 20px 16px;
-  background: color-mix(in srgb, var(--panel) 35%, #5a5a5a 65%);
-}
-
-:global(html.theme-light) .thumbs {
-  background: color-mix(in srgb, var(--panel) 40%, #9a9a9a 60%);
+  background: var(--bg);
 }
 
 .thumb {
@@ -576,7 +572,7 @@ html.theme-light .thumb {
   justify-content: center;
   overflow: hidden;
   background: var(--img);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  /* box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28); */
 }
 
 .thumb-crop {

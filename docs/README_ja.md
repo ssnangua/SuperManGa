@@ -103,6 +103,7 @@ SuperManGaData/
 | <img src="../src/assets/fit_contain.svg" width="18" height="18" alt=""> | ズーム | ウィンドウに合わせる / 原寸 / 固定幅 / 倍率 |
 | <img src="../src/assets/play.svg" width="18" height="18" alt=""> | 再生 | 定時スクロール / ページ送り |
 | <img src="../src/assets/thumb.svg" width="18" height="18" alt=""> | サムネイル | 全ページをグリッド表示 |
+| <img src="../src/assets/folder_dots.svg" width="18" height="18" alt=""> | 書籍ディレクトリ | フォルダ内の書籍をグリッド表示（作品の切り替えに便利） |
 | <img src="../src/assets/minimalist_view_enter.svg" width="18" height="18" alt=""> | ミニマル表示 | **読書に集中**。表示領域を最大化 |
 | <img src="../src/assets/fullscreen_enter.svg" width="18" height="18" alt=""> | フルスクリーン | **没入読書** |
 | <img src="../src/assets/image.svg" width="18" height="18" alt=""> | 画像リサンプリング | 線形 / バイキュービック / Lanczos / 平均画素 + シャープ |

@@ -45,6 +45,8 @@ import {
   sideOpen,
   sideTab,
   thumbnailsOpen,
+  bookDirOpen,
+  toggleBookDir,
   toggleFullscreen,
   toggleMinimalist,
   togglePlay,
@@ -55,6 +57,8 @@ import {
   beginThumbSizeGesture,
   endThumbSizeGesture,
   locateCurrentThumbnail,
+  bookDirHasCurrent,
+  locateCurrentBookDirItem,
   turn,
   ocrEnabled,
   translationSeekGradient,
@@ -69,6 +73,12 @@ import {
 import { maskModalOpen } from "../lib/maskModal";
 import { isNeuralProfile } from "../lib/render/profile";
 const { t } = useI18n();
+
+const THUMB_SIZE_DEFAULT = 128;
+
+function resetThumbSize() {
+  settings.thumbSize = THUMB_SIZE_DEFAULT;
+}
 
 const emptySeek = "linear-gradient(to right, transparent, transparent)";
 const neuralProgressOn = computed(() => isNeuralProfile(settings.renderProfile));
@@ -113,11 +123,16 @@ watch(thumbnailsOpen, (open) => {
   if (open) closePopups();
 });
 
+watch(bookDirOpen, (open) => {
+  if (open) closePopups();
+});
+
 /** data-tip text changes under a still-hovered icon (thumbnails / bookmark / …). */
 watch(
   () =>
     [
       thumbnailsOpen.value,
+      bookDirOpen.value,
       pageBookmarked.value,
       playing.value,
       settings.minimalist,
@@ -613,7 +628,7 @@ const showSeek = computed(() => {
     <div class="chrome-bottom">
       <div class="toolbar" @pointerenter="hideTip" @pointerover="onToolbarTip" @pointerleave="hideAppTip">
     <div class="toolbar-bar">
-      <div class="toolbar-side" :class="{ 'thumbs-toggles': thumbnailsOpen }">
+      <div class="toolbar-side" :class="{ 'thumbs-toggles': thumbnailsOpen || bookDirOpen }">
         <AppButton
           :disabled="chromeOverlay || !comic"
           :data-tip="chromeOverlay ? t('panel') : tipWithShortcut(t('panel'), 'panel')"
@@ -658,16 +673,36 @@ const showSeek = computed(() => {
               @mouseleave="scheduleHidePopup('thumbSize')"
               @click.stop
             >
-              <AppSlider
-                v-model="settings.thumbSize"
-                :min="THUMB_SIZE_MIN"
-                :max="THUMB_SIZE_MAX"
-                :step="1"
-                tip-suffix=" px"
-                :aria-label="t('thumbSize')"
-                @scrub-start="beginThumbSizeGesture"
-                @scrub-end="endThumbSizeGesture"
-              />
+              <table class="thumb-size-table">
+                <tbody>
+                  <tr>
+                    <th scope="row">{{ t("thumbSize") }}</th>
+                    <td class="range">
+                      <AppSlider
+                        v-model="settings.thumbSize"
+                        :min="THUMB_SIZE_MIN"
+                        :max="THUMB_SIZE_MAX"
+                        :step="1"
+                        tip-suffix=" px"
+                        :aria-label="t('thumbSize')"
+                        @scrub-start="beginThumbSizeGesture"
+                        @scrub-end="endThumbSizeGesture"
+                      />
+                    </td>
+                    <td class="value">
+                      <span class="thumb-size-value">
+                        <span class="thumb-size-number">{{ settings.thumbSize }}</span>
+                        <span class="suffix">px</span>
+                      </span>
+                    </td>
+                    <td class="reset">
+                      <AppButton plain class="thumb-size-reset" @click="resetThumbSize">
+                        {{ t("colorAdjustReset") }}
+                      </AppButton>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </AppMenu>
           </div>
           <AppButton
@@ -676,6 +711,76 @@ const showSeek = computed(() => {
             :data-tip="t('thumbLocate')"
             :aria-label="t('thumbLocate')"
             @click="locateCurrentThumbnail"
+          />
+        </template>
+        <template v-else-if="bookDirOpen">
+          <AppButton
+            icon="itemFooter"
+            :class="{ on: settings.thumbShowName }"
+            :data-tip="t('thumbFileName')"
+            :aria-label="t('thumbFileName')"
+            @click="settings.thumbShowName = !settings.thumbShowName"
+          />
+          <div
+            class="menu-wrap"
+            @mouseenter="showPopup('thumbSize')"
+            @mouseleave="scheduleHidePopup('thumbSize')"
+          >
+            <AppButton
+              icon="fitOriginalScale"
+              :class="{ on: openPopup === 'thumbSize' }"
+              aria-haspopup="dialog"
+              :aria-expanded="openPopup === 'thumbSize'"
+              :aria-label="t('thumbSize')"
+            />
+            <AppMenu
+              v-show="openPopup === 'thumbSize'"
+              placement="up"
+              class="thumb-size-menu"
+              role="dialog"
+              :aria-label="t('thumbSize')"
+              @mouseenter="showPopup('thumbSize')"
+              @mouseleave="scheduleHidePopup('thumbSize')"
+              @click.stop
+            >
+              <table class="thumb-size-table">
+                <tbody>
+                  <tr>
+                    <th scope="row">{{ t("thumbSize") }}</th>
+                    <td class="range">
+                      <AppSlider
+                        v-model="settings.thumbSize"
+                        :min="THUMB_SIZE_MIN"
+                        :max="THUMB_SIZE_MAX"
+                        :step="1"
+                        tip-suffix=" px"
+                        :aria-label="t('thumbSize')"
+                        @scrub-start="beginThumbSizeGesture"
+                        @scrub-end="endThumbSizeGesture"
+                      />
+                    </td>
+                    <td class="value">
+                      <span class="thumb-size-value">
+                        <span class="thumb-size-number">{{ settings.thumbSize }}</span>
+                        <span class="suffix">px</span>
+                      </span>
+                    </td>
+                    <td class="reset">
+                      <AppButton plain class="thumb-size-reset" @click="resetThumbSize">
+                        {{ t("colorAdjustReset") }}
+                      </AppButton>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </AppMenu>
+          </div>
+          <AppButton
+            icon="location"
+            :disabled="!bookDirHasCurrent"
+            :data-tip="t('bookDirLocate')"
+            :aria-label="t('bookDirLocate')"
+            @click="locateCurrentBookDirItem"
           />
         </template>
         <template v-else>
@@ -808,7 +913,7 @@ const showSeek = computed(() => {
         </div>
         </template>
       </div>
-      <div v-if="!thumbnailsOpen" class="toolbar-center">
+      <div v-if="!thumbnailsOpen && !bookDirOpen" class="toolbar-center">
         <div class="cluster toolbar-group toolbar-group-lead">
           <AppButton
             :data-tip="tipWithShortcut(t('openArchive'), 'openArchive')"
@@ -899,6 +1004,13 @@ const showSeek = computed(() => {
           :aria-label="tipWithShortcut(thumbnailsOpen ? t('hideThumbnails') : t('showThumbnails'), 'thumbnails')"
           @click="toggleThumbnails"
          icon="thumb" />
+        <AppButton
+          :class="{ on: bookDirOpen }"
+          :disabled="!comic"
+          :data-tip="tipWithShortcut(bookDirOpen ? t('hideBookDir') : t('showBookDir'), 'bookDir')"
+          :aria-label="tipWithShortcut(bookDirOpen ? t('hideBookDir') : t('showBookDir'), 'bookDir')"
+          @click="toggleBookDir"
+         icon="folderDots" />
         <AppButton
           :class="{ on: settings.minimalist }"
           :disabled="fullscreen"
@@ -1093,13 +1205,100 @@ const showSeek = computed(() => {
 
 .toolbar .app-menu.thumb-size-menu {
   box-sizing: border-box;
-  width: 200px;
+  width: min(420px, calc(100vw - 16px));
+  min-width: 320px;
   padding: 10px 12px;
 }
 
-.toolbar .thumb-size-menu :deep(.app-slider) {
+.toolbar .app-menu.thumb-size-menu button {
+  width: auto;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.thumb-size-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 12px;
+}
+
+.thumb-size-table th,
+.thumb-size-table td {
+  padding: 2px 0;
+  vertical-align: middle;
+}
+
+.thumb-size-table th {
+  width: 1%;
+  padding-right: 10px;
+  white-space: nowrap;
+  text-align: right;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.thumb-size-table td.range {
+  width: 100%;
+  padding-right: 10px;
+}
+
+.thumb-size-table td.range :deep(.app-slider) {
   display: block;
   width: 100%;
+  min-width: 120px;
+}
+
+.thumb-size-table td.value {
+  width: 1%;
+  padding-right: 10px;
+  white-space: nowrap;
+}
+
+.thumb-size-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  color: inherit;
+}
+
+.thumb-size-number {
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(3ch + 8px);
+  padding: 0 4px;
+  text-align: right;
+}
+
+.thumb-size-table td.value .suffix {
+  color: var(--muted);
+}
+
+.thumb-size-table td.reset {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.toolbar .app-menu.thumb-size-menu :deep(.thumb-size-reset.app-button) {
+  height: auto;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  border: none;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--chrome-active) 10%, transparent);
+  color: inherit;
+}
+
+.toolbar .app-menu.thumb-size-menu :deep(.thumb-size-reset.app-button:hover:not(:disabled)) {
+  border: none;
+  color: var(--chrome-active);
+  background: color-mix(in srgb, var(--chrome-active) 18%, transparent);
 }
 
 /* Full-bar overlay: group 2 (nav) is absolutely centered; groups 1/3 flank it. */
@@ -1149,19 +1348,6 @@ const showSeek = computed(() => {
   min-width: 72px;
 }
 
-.toolbar .app-menu button {
-  width: 100%;
-  height: auto;
-  padding: var(--control-pad-y) var(--control-pad-x);
-  font-size: 13px;
-  line-height: 18px;
-  border-radius: 0;
-  color: var(--popup-ink);
-  white-space: nowrap;
-  text-align: left;
-  justify-content: flex-start;
-}
-
 .toolbar .app-menu button.with-icon {
   display: flex;
   align-items: center;
@@ -1171,29 +1357,6 @@ const showSeek = computed(() => {
 
 .toolbar :deep(.app-icon) {
   flex: 0 0 auto;
-}
-
-.toolbar .app-menu button.on,
-.toolbar .app-menu button.on:hover {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.toolbar .app-menu button.on .key,
-.toolbar .app-menu button.on:hover .key {
-  font-weight: 400;
-}
-
-.toolbar .app-menu button:hover:not(:disabled),
-.toolbar .app-menu button.is-hot:not(:disabled) {
-  color: var(--chrome-active);
-  background: var(--chrome-hover);
-}
-
-.toolbar .app-menu button.on:hover,
-.toolbar .app-menu button.on.is-hot {
-  color: var(--accent);
-  background: var(--chrome-hover);
 }
 
 .toolbar button,
@@ -1208,7 +1371,35 @@ const showSeek = computed(() => {
 .toolbar .app-menu button:hover,
 .toolbar .app-menu button.on,
 .toolbar .app-menu button.is-hot {
+  /* Don't inherit chrome icon-button sizing (28× / pad 0 6). */
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: var(--control-pad-y) var(--control-pad-x);
   border-radius: 0;
+  justify-content: flex-start;
+  line-height: 18px;
+  color: inherit;
+  background: transparent;
+}
+
+.toolbar .app-menu button:hover:not(:disabled),
+.toolbar .app-menu button.is-hot:not(:disabled) {
+  color: var(--chrome-active);
+  background: var(--chrome-hover);
+}
+
+.toolbar .app-menu button.on:not(:disabled),
+.toolbar .app-menu button.on:hover:not(:disabled),
+.toolbar .app-menu button.on.is-hot:not(:disabled) {
+  color: var(--accent);
+  background: transparent;
+}
+
+.toolbar .app-menu button.on:hover:not(:disabled),
+.toolbar .app-menu button.on.is-hot:not(:disabled) {
+  background: var(--chrome-hover);
 }
 
 .toolbar button {

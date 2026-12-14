@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { locales, type Locale, type MessageKey } from "../i18n";
+import {
+  fetchFileTypeIcon,
+  pathExtension,
+  typeIconAssetUrl,
+  typeIconEpoch,
+} from "../lib/bookDir";
 import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
 import AppMenu from "./AppMenu.vue";
@@ -107,6 +113,9 @@ const props = defineProps<{ revealed?: boolean }>();
 const overlayShown = computed(() => props.revealed !== false);
 
 const open = ref<MenuName | null>(null);
+/** Recent-menu shell type icons by extension / `"folder"`. */
+const typeIconUrl = reactive<Record<string, string>>({});
+const typeIconFailed = reactive<Record<string, boolean>>({});
 const colorRows: { key: ColorKey; labelKey: "brightness" | "contrast" | "saturation" }[] = [
   { key: "brightness", labelKey: "brightness" },
   { key: "contrast", labelKey: "contrast" },
@@ -365,6 +374,38 @@ function fileName(item: HistoryItem) {
   return name || item.title;
 }
 
+/** Shell type-icon cache key: file extension, or `"folder"` when path has none. */
+function historyIconKey(item: HistoryItem): string {
+  return pathExtension(item.path) || "folder";
+}
+
+function historyTypeIconUrl(item: HistoryItem): string {
+  return typeIconUrl[historyIconKey(item)] ?? "";
+}
+
+async function ensureHistoryTypeIcon(key: string) {
+  if (!key || typeIconUrl[key] || typeIconFailed[key]) return;
+  try {
+    const peeked = await fetchFileTypeIcon(key);
+    typeIconUrl[key] = typeIconAssetUrl(peeked.key);
+  } catch {
+    typeIconFailed[key] = true;
+  }
+}
+
+function rebindHistoryTypeIconUrls() {
+  for (const key of Object.keys(typeIconFailed)) delete typeIconFailed[key];
+  for (const key of Object.keys(typeIconUrl)) {
+    typeIconUrl[key] = typeIconAssetUrl(`icons/${key}.png`);
+  }
+}
+
+function prefetchHistoryTypeIcons() {
+  for (const item of history.value) {
+    void ensureHistoryTypeIcon(historyIconKey(item));
+  }
+}
+
 function closeMenus() {
   open.value = null;
   historyOpen.value = false;
@@ -527,13 +568,15 @@ function openShortcuts() {
 function showHistorySub() {
   languageOpen.value = false;
   historyOpen.value = true;
-  void refreshHistoryFromStore();
+  void refreshHistoryFromStore().then(() => prefetchHistoryTypeIcons());
 }
 
 function toggleHistorySub() {
   languageOpen.value = false;
   historyOpen.value = !historyOpen.value;
-  if (historyOpen.value) void refreshHistoryFromStore();
+  if (historyOpen.value) {
+    void refreshHistoryFromStore().then(() => prefetchHistoryTypeIcons());
+  }
 }
 
 function showLanguageSub() {
@@ -548,6 +591,10 @@ function toggleLanguageSub() {
 
 watch([open, historyOpen, languageOpen, translateSub], () => {
   void clampMenus();
+});
+
+watch(typeIconEpoch, () => {
+  rebindHistoryTypeIconUrls();
 });
 
 async function clampMenus() {
@@ -648,13 +695,21 @@ onBeforeUnmount(() => {
               <template v-else>
                 <div class="history-list">
                   <button
-                    v-for="(item, index) in history"
+                    v-for="item in history"
                     :key="item.path"
                     type="button"
                     :title="item.path"
                     @click="openHistory(item)"
                   >
-                    <span class="label">{{ index + 1 }}: {{ fileName(item) }}</span>
+                    <img
+                      v-if="historyTypeIconUrl(item)"
+                      class="history-type-icon"
+                      :src="historyTypeIconUrl(item)"
+                      alt=""
+                      draggable="false"
+                    />
+                    <span v-else class="menu-ico" aria-hidden="true" />
+                    <span class="label">{{ fileName(item) }}</span>
                   </button>
                 </div>
                 <div class="history-foot">
@@ -1325,5 +1380,12 @@ onBeforeUnmount(() => {
 .menu-model-missing {
   font-weight: 400;
   color: var(--muted);
+}
+
+.history-type-icon {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
 }
 </style>

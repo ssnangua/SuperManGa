@@ -32,6 +32,32 @@ pub fn neural_respond(app: &AppHandle, uri: &tauri::http::Uri) -> tauri::http::R
     }
 }
 
+pub fn cover_respond(app: &AppHandle, uri: &tauri::http::Uri) -> tauri::http::Response<Vec<u8>> {
+    match read_cover(app, uri) {
+        Ok((mime, bytes)) => with_cors(
+            tauri::http::Response::builder()
+                .status(200)
+                .header(tauri::http::header::CONTENT_TYPE, mime)
+                .header(tauri::http::header::CACHE_CONTROL, "private, max-age=86400"),
+            bytes,
+        ),
+        Err(message) => with_cors(
+            tauri::http::Response::builder()
+                .status(404)
+                .header(tauri::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .header(tauri::http::header::CACHE_CONTROL, "no-store"),
+            message.into_bytes(),
+        ),
+    }
+}
+
+fn read_cover(app: &AppHandle, uri: &tauri::http::Uri) -> Result<(String, Vec<u8>), String> {
+    let key = neural_key(uri).ok_or_else(|| "bad cover url".to_string())?;
+    let (path, mime) = crate::book_dir::resolve_cached_file(app, &key)?;
+    let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+    Ok((mime, bytes))
+}
+
 fn read_neural(app: &AppHandle, uri: &tauri::http::Uri) -> Result<Vec<u8>, String> {
     let key = neural_key(uri).ok_or_else(|| "bad neural url".to_string())?;
     let root = resolve_results_root(app)?;

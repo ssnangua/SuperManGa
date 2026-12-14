@@ -1,8 +1,8 @@
-mod cache;
+pub(crate) mod cache;
 pub(crate) mod cbz;
 pub(crate) mod epub;
 pub(crate) mod extract;
-mod folder;
+pub(crate) mod folder;
 mod measure;
 pub(crate) mod mobi;
 pub(crate) mod names;

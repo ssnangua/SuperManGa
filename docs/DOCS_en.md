@@ -28,7 +28,7 @@ SuperManGa is a **Vue 3 + Tauri 2** desktop app: open one folder, archive, or eb
 | Desktop shell | Tauri 2, Rust |
 | Native deps | pdfium (fetched per platform), ONNX Runtime (downloaded on demand), UnRAR (RAR/CBR) |
 
-Page images are served through a custom protocol (Windows / Android: `http://comic.localhost`; elsewhere: `comic://localhost`). Upscale results use the `neural` protocol the same way.
+Page images are served through a custom protocol (Windows / Android: `http://comic.localhost`; elsewhere: `comic://localhost`). Upscale results use the `neural` protocol the same way; book-directory covers and type icons use the `cover` protocol (Windows / Android: `http://cover.localhost`).
 
 File associations, context menu, WebView2 checks, and Windows Media OCR are Windows-specific. Primary-instance locking exists on all desktop platforms.
 
@@ -257,13 +257,14 @@ SuperManGa/
 │   ├── App.vue
 │   ├── reader.ts             # Reading state, open comic, settings, shortcuts
 │   ├── i18n.ts               # Five UI locales
-│   ├── components/           # Reader UI, settings, OCR/neural dialogs; shared App* controls, …
+│   ├── components/           # Reader UI, BookDirView, settings, OCR/neural dialogs; shared App* …
 │   ├── composables/
 │   ├── assets/
 │   └── lib/
 │       ├── ocr/              # Detector/engine catalogs, availability, translate queue
 │       ├── render/           # Neural upscale, resample worker, texture limits
 │       ├── translation/      # Provider types, defaults, fonts
+│       ├── bookDir.ts        # Book directory list / cover URLs / breadcrumbs
 │       ├── chapters.ts / chapterRules.ts / bookmarks.ts
 │       └── updateCheck.ts
 └── src-tauri/
@@ -274,11 +275,12 @@ SuperManGa/
     ├── resources/pdfium/     # fetch output (often gitignored)
     └── src/
         ├── main.rs / lib.rs  # Entry: protocols, invoke handlers, setup
-        ├── commands.rs       # open_path, bookmarks, system info, …
+        ├── commands.rs       # open_path, bookmarks, list_book_dir, system info, …
         ├── open.rs           # Launch args / open queue
-        ├── protocol.rs       # comic / neural URI scheme handlers
+        ├── protocol.rs       # comic / neural / cover URI scheme handlers
         ├── state.rs
         ├── app_cache.rs      # SuperManGaData root and subdirs
+        ├── book_dir.rs       # Book directory listing, cover peek/compress, type icons
         ├── secrets.rs        # Translation keys (keyring + file fallback)
         ├── instance.rs       # Primary-instance lock (Win mutex / Unix flock)
         ├── ui_bus.rs         # Cross-reader theme/locale sync (IPC beside data-root.json)
@@ -406,6 +408,42 @@ flowchart TD
 ```
 
 Bookmarks are read/written by Rust `load_bookmarks` / `save_bookmarks` / `delete_bookmarks` beside the comic as `.smbookmarks`.
+
+---
+
+### B′) Book directory (bookDir)
+
+Distinct from **bookshelf** host: **bookDir** is the in-reader **sibling-directory browser** (UI copy still says “Book Directory”).
+
+| Item | Detail |
+|---|---|
+| Entry | Toolbar button / shortcut `D` (shortcut id `bookDir`); mutually exclusive with thumbnails |
+| State | `reader.ts`: `bookDirOpen`, `bookDirPath`, `bookDirHasCurrent`, `bookDirLocateRequest` |
+| Frontend | [`BookDirView.vue`](../src/components/BookDirView.vue), [`lib/bookDir.ts`](../src/lib/bookDir.ts) |
+| Backend | [`book_dir.rs`](../src-tauri/src/book_dir.rs): `list_book_dir`, `peek_book_cover`, `file_type_icon` |
+| Protocol | `cover` (cover WebP / raw peek, extension type icons); keys like `covers/…`, `type-icons/…` |
+
+```mermaid
+flowchart TD
+  TB[Toolbar / shortcut D] --> TOG[toggleBookDir]
+  TOG --> DIR[bookDirPath = parent of current comic]
+  DIR --> LIST[list_book_dir]
+  LIST --> GRID[BookDirView virtual grid]
+  GRID --> PEEK[peek_book_cover]
+  PEEK -->|return .src.* first| RAW[Show raw on UI]
+  PEEK --> COMP[Background WebP encode]
+  COMP --> EVT[book-dir-cover-ready]
+  EVT --> STACK[Stack WebP over raw after decode]
+  STACK --> DEL[Delete on-disk .src.*]
+```
+
+Notes:
+
+- **Listing**: openable archives / ebooks / subfolders; breadcrumbs + back / forward / up; context menu enter / open / reveal in file manager.
+- **Covers**: peek raw for a fast first paint; async WebP then `book-dir-cover-ready`; frontend keeps raw underneath and shows WebP as an overlay (same idea as `PageMedia`) before deleting raw so the cache does not bloat and the swap does not flash. Encrypted archives may try the password book (does not touch the reader session).
+- **Type icons**: cached per extension (plus a folder sentinel) under `type-icon-cache/`; full shell icons on Windows, best-effort elsewhere. After startup, idle time force-refreshes reader-supported extensions + folder (so icons track default-app association changes).
+- **Locate**: scroll to the current comic after listing; in minimalist / fullscreen the crumb bar floats and reveals with the menubar (`chromeTop`) so it is not covered.
+- **Thumb size**: shares `settings.thumbSize` and related display toggles with the thumbnails view.
 
 ---
 
@@ -537,12 +575,14 @@ SuperManGaData/
 ├── pdfium/              # Runtime-downloaded pdfium (if not bundled)
 ├── data/                # Runtime / upscale / detector / OCR packs + manifest.json
 ├── comic-cache/         # Archive extract, ebook extract, PDF rasterize
+├── cover-cache/         # Book-directory cover peeks (WebP; brief .src.*)
+├── type-icon-cache/     # Book-directory filetype / folder shell icons
 ├── upscaled-cache/      # Neural upscale image results
 ├── ocr-cache/           # Per-page OCR (+ translation) JSON
 └── convert-tmp/         # Batch convert scratch
 ```
 
-`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` merges one live reactive bag, while disk is strict `settings` (`AppSettings`) + `reader` (`ReaderPrefs`). Only shared changes broadcast `settingsChanged`; peers merge `settings` only. `reader.translation` holds provider / OCR / detector / langs and overlay text style; `settings.translation` holds secrets and service config. Settings → General can enable the shared password book (`settings.passwordBook` / `passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all.
+`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` merges one live reactive bag, while disk is strict `settings` (`AppSettings`) + `reader` (`ReaderPrefs`). Only shared changes broadcast `settingsChanged`; peers merge `settings` only. `reader.translation` holds provider / OCR / detector / langs and overlay text style; `settings.translation` holds secrets and service config. `ReaderPrefs` includes the reading canvas `backgroundColor`, with `themeBackgroundColors.{dark,light}` remembering per-theme custom backgrounds across theme toggles (so defaults do not wipe user colors). Settings → General can enable the shared password book (`settings.passwordBook` / `passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all. Cover cache and type-icon cache can be cleared separately in settings (independent of comic cache, etc.).
 
 Shared UI primitives (`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon`, …) follow an Element-like API: `AppButton` supports `type` / `plain` / `text` / `link`, `typeOnHover` (default chrome until hover applies type), and `underline`. Destructive clears typically use `plain` + `type="warning"` + `typeOnHover`. `AppIcon` sizes via CSS `--icon-size` (parents may override; the `size` prop only sets the variable when passed); raw SVGs go through `normalizeSvg` (strip xml / fixed width-height). Focus accent on buttons is `:focus-visible` only (no leftover ring after mouse click).
 
@@ -596,7 +636,8 @@ Independent of the reader session: Tools → Batch Convert to .cbz opens a **sep
 | Capability | Windows | macOS | Linux | Notes |
 |---|:---:|:---:|:---:|---|
 | Reading core (open / navigate / chapters / bookmarks) | ✓ | ✓ | ✓ | |
-| `comic` / `neural` protocols | ✓ | ✓ | ✓ | **Origins differ:** Win/Android use `http://*.localhost`; others use `scheme://localhost` |
+| `comic` / `neural` / `cover` protocols | ✓ | ✓ | ✓ | **Origins differ:** Win/Android use `http://*.localhost`; others use `scheme://localhost` |
+| Book-directory type icons | ✓ | best-effort | best-effort | Full shell icons on Windows; may fall back elsewhere |
 | pdfium | ✓ | ✓ | ✓ | `fetch-pdfium` / CI per target triple |
 | System font listing | ✓ | ✓ | ✓ | |
 | Most OCR (manga-ocr, Paddle, MIT-48, EasyOCR) | ✓ | ✓ | ✓ | Needs ORT + asset packs |

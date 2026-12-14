@@ -103,6 +103,7 @@ SuperManGaData/
 | <img src="./src/assets/fit_contain.svg" width="18" height="18" alt=""> | 缩放模式 | 适应窗口 / 原尺寸 / 定宽 / 缩放 |
 | <img src="./src/assets/play.svg" width="18" height="18" alt=""> | 播放 | 定时滚动 / 翻页 |
 | <img src="./src/assets/thumb.svg" width="18" height="18" alt=""> | 缩略图视图 | 缩略图网格显示所有图片 |
+| <img src="./src/assets/folder_dots.svg" width="18" height="18" alt=""> | 书籍目录视图 | 缩略图网格显示书籍目录（方便换书） |
 | <img src="./src/assets/minimalist_view_enter.svg" width="18" height="18" alt=""> | 极简视图 | **专注阅读**，阅读区撑满窗口 |
 | <img src="./src/assets/fullscreen_enter.svg" width="18" height="18" alt=""> | 全屏 | **沉浸式阅读** |
 | <img src="./src/assets/image.svg" width="18" height="18" alt=""> | 图像重采样 | 线性插补 / 双三次插补 / Lanczos / 平均像素法 + 锐化 |

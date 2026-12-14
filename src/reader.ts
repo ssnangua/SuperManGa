@@ -209,7 +209,10 @@ export interface AppSettings {
  * Persisted locally; not broadcast / not applied from peer settings sync.
  */
 export interface ReaderPrefs {
+  /** Active reading-stage color (mirrors `themeBackgroundColors[theme]`). */
   backgroundColor: string;
+  /** Last reading-stage color per UI theme; survives theme toggles. */
+  themeBackgroundColors: { dark: string; light: string };
   scrollDelta: number;
   scrollTrack: ScrollTrackBehavior;
   /** When false, hide stage scrollbars even if the page is larger than the canvas. */
@@ -298,6 +301,7 @@ const APP_SETTINGS_KEYS = [
 
 const READER_PREFS_KEYS = [
   "backgroundColor",
+  "themeBackgroundColors",
   "scrollDelta",
   "scrollTrack",
   "showScrollbar",
@@ -639,7 +643,7 @@ const defaultSettings = (): Settings => ({
   showScrollbar: true,
   smoothScroll: true,
   playScrollMode: "smooth",
-  playSmoothStep: 1,
+  playSmoothStep: 2,
   playSmoothInterval: 16,
   playIntervalStep: 240,
   playIntervalStepMode: "screen",
@@ -653,10 +657,11 @@ const defaultSettings = (): Settings => ({
   readSubfolder: true,
   pdfRasterize: false,
   backgroundColor: "#000000",
+  themeBackgroundColors: { dark: "#000000", light: "#ffffff" },
   chapterRules: createDefaultChapterRules(),
   sidebarWidth: 200,
   sidebarOpen: false,
-  historyCount: 10,
+  historyCount: 20,
   readingMode: "single",
   spreadGap: 0,
   stagePadX: 0,
@@ -707,22 +712,63 @@ export function normalizeColorPercent(value: unknown, fallback = 100): number {
 const canvasColor = { dark: "#000000", light: "#ffffff" } as const;
 const themeBackgrounds = new Set(["#000000", "#ffffff", "#f3f3f3"]);
 
-function alignCanvas() {
-  const theme = settings.theme === "light" ? "light" : "dark";
-  const background = settings.backgroundColor.trim().toLowerCase();
-  if (themeBackgrounds.has(background)) {
-    settings.backgroundColor = canvasColor[theme];
+function themeKey(theme: unknown): ThemeName {
+  return theme === "light" ? "light" : "dark";
+}
+
+function normalizeHexColor(value: unknown, fallback: string): string {
+  const raw = String(value ?? "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+    const [, r, g, b] = raw;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
   }
+  return fallback;
+}
+
+/** Seed / repair per-theme canvas colors from disk (or a single legacy `backgroundColor`). */
+function normalizeThemeBackgroundColors(
+  raw: unknown,
+  activeBackground: unknown,
+  theme: unknown,
+): { dark: string; light: string } {
+  const activeTheme = themeKey(theme);
+  const bag = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const active = normalizeHexColor(activeBackground, canvasColor[activeTheme]);
+  const dark = normalizeHexColor(bag.dark, activeTheme === "dark" ? active : canvasColor.dark);
+  const light = normalizeHexColor(bag.light, activeTheme === "light" ? active : canvasColor.light);
+  return { dark, light };
+}
+
+function alignCanvas() {
+  const theme = themeKey(settings.theme);
+  settings.themeBackgroundColors = normalizeThemeBackgroundColors(
+    settings.themeBackgroundColors,
+    settings.backgroundColor,
+    theme,
+  );
+  const background = settings.backgroundColor.trim().toLowerCase();
+  // Legacy: a stock opposite-theme color on the active theme → snap to that theme's default.
+  if (themeBackgrounds.has(background) && background !== canvasColor[theme]) {
+    settings.themeBackgroundColors[theme] = canvasColor[theme];
+  }
+  settings.backgroundColor = settings.themeBackgroundColors[theme];
 }
 
 const initialSettings = defaultSettings();
 if (!inTauri()) {
   try {
-    const saved = JSON.parse(localStorage.getItem("supermanga") || "{}").settings;
-    if (saved?.theme === "light") {
+    const saved = JSON.parse(localStorage.getItem("supermanga") || "{}");
+    const savedSettings = saved.settings ?? {};
+    const savedReader = saved.reader ?? {};
+    if (savedSettings?.theme === "light") {
       initialSettings.theme = "light";
-      const background = String(saved.backgroundColor ?? "").trim().toLowerCase();
-      if (!background || themeBackgrounds.has(background)) initialSettings.backgroundColor = canvasColor.light;
+      initialSettings.themeBackgroundColors = normalizeThemeBackgroundColors(
+        savedReader.themeBackgroundColors,
+        savedReader.backgroundColor ?? savedSettings.backgroundColor,
+        "light",
+      );
+      initialSettings.backgroundColor = initialSettings.themeBackgroundColors.light;
     }
   } catch {
     // Keep the dark default when stored settings cannot be read.
@@ -784,14 +830,14 @@ function applySettings(saved: Partial<Settings>) {
   settings.showScrollbar = saved.showScrollbar !== false;
   settings.smoothScroll = saved.smoothScroll !== false;
   settings.playScrollMode = normalizePlayScrollMode(saved.playScrollMode);
-  settings.playSmoothStep = clampInt(saved.playSmoothStep, 1, 400, 1);
+  settings.playSmoothStep = clampInt(saved.playSmoothStep, 1, 400, 2);
   settings.playSmoothInterval = clampInt(saved.playSmoothInterval, 1, 1000, 16);
   settings.playIntervalStep = clampInt(saved.playIntervalStep, 1, 2000, 240);
   settings.playIntervalStepMode = normalizePlayIntervalStepMode(saved.playIntervalStepMode);
   settings.playIntervalMs = clampInt(saved.playIntervalMs, 1, 10000, 2500);
   settings.playAfterScrollPageMs = clampInt(saved.playAfterScrollPageMs, 0, 60000, 800);
   settings.playNoScrollPageMs = clampInt(saved.playNoScrollPageMs, 1, 60000, 2500);
-  settings.historyCount = clampInt(saved.historyCount, 0, 99, 10);
+  settings.historyCount = clampInt(saved.historyCount, 0, 99, 20);
   settings.spreadGap = clampInt(saved.spreadGap, 0, 200, 0);
   settings.stagePadX = clampInt(saved.stagePadX, 0, 400, 0);
   settings.stagePadY = clampInt(saved.stagePadY, 0, 400, 0);
@@ -808,6 +854,13 @@ function applySettings(saved: Partial<Settings>) {
   settings.chapterRules = resolveChapterRules(saved.chapterRules);
   settings.sidebarWidth = clampInt(saved.sidebarWidth, 200, 2000, 200);
   settings.sidebarOpen = !!saved.sidebarOpen;
+  settings.theme = themeKey(settings.theme);
+  settings.themeBackgroundColors = normalizeThemeBackgroundColors(
+    saved.themeBackgroundColors ?? settings.themeBackgroundColors,
+    saved.backgroundColor ?? settings.backgroundColor,
+    settings.theme,
+  );
+  settings.backgroundColor = settings.themeBackgroundColors[settings.theme];
 }
 
 export const THUMB_SIZE_MIN = 72;
@@ -960,8 +1013,8 @@ export function pageColorFilter(): string {
 /** When true, theme/locale came from another reader — apply locally, do not rebroadcast. */
 let suppressPeerUiBroadcast = false;
 
-watch(() => settings.theme, (theme) => {
-  const next = theme === "light" ? "light" : "dark";
+watch(() => settings.theme, (theme, prevTheme) => {
+  const next = themeKey(theme);
   if (theme !== next) {
     settings.theme = next;
     return;
@@ -981,11 +1034,40 @@ watch(() => settings.theme, (theme) => {
       );
     }
   }
-  const background = settings.backgroundColor.trim().toLowerCase();
-  if (themeBackgrounds.has(background)) {
-    settings.backgroundColor = canvasColor[next];
+  // Swap reading canvas: stash the leaving theme, restore the entering one.
+  if (prevTheme !== undefined) {
+    const prev = themeKey(prevTheme);
+    if (prev !== next) {
+      settings.themeBackgroundColors[prev] = normalizeHexColor(
+        settings.backgroundColor,
+        canvasColor[prev],
+      );
+      settings.backgroundColor = normalizeHexColor(
+        settings.themeBackgroundColors[next],
+        canvasColor[next],
+      );
+    }
+  } else {
+    settings.backgroundColor = normalizeHexColor(
+      settings.themeBackgroundColors[next] ?? settings.backgroundColor,
+      canvasColor[next],
+    );
+    settings.themeBackgroundColors[next] = settings.backgroundColor;
   }
 }, { immediate: true });
+
+// Keep the active theme slot in sync when the user edits 设置 → 阅读 → 背景色.
+watch(
+  () => settings.backgroundColor,
+  (background) => {
+    const theme = themeKey(settings.theme);
+    const next = normalizeHexColor(background, canvasColor[theme]);
+    if (settings.themeBackgroundColors[theme] !== next) {
+      settings.themeBackgroundColors[theme] = next;
+    }
+    if (background !== next) settings.backgroundColor = next;
+  },
+);
 
 // Settings-only: hide upscale shimmer nodes via a root class (no neural logic).
 watch(
@@ -997,9 +1079,7 @@ watch(
 );
 
 export function toggleTheme() {
-  const next = settings.theme === "light" ? "dark" : "light";
-  settings.theme = next;
-  settings.backgroundColor = canvasColor[next];
+  settings.theme = settings.theme === "light" ? "dark" : "light";
 }
 
 export function toggleMinimalist() {
@@ -1168,6 +1248,16 @@ export const thumbLocateRequest = ref(0);
 export function locateCurrentThumbnail() {
   if (!thumbnailsOpen.value || pageCount.value <= 0) return;
   thumbLocateRequest.value += 1;
+}
+
+/** True when the open comic appears in the current bookDir listing. */
+export const bookDirHasCurrent = ref(false);
+/** Bumped to ask BookDirView to scroll the current comic into view. */
+export const bookDirLocateRequest = ref(0);
+
+export function locateCurrentBookDirItem() {
+  if (!bookDirOpen.value || !bookDirHasCurrent.value) return;
+  bookDirLocateRequest.value += 1;
 }
 
 export function openOcrAssets() {
@@ -1850,6 +1940,10 @@ watch([maskModalOpen, globalBusy], ([mask, busy]) => {
   if (mask || busy) collapseAllChromeForBlockingOverlay();
 });
 export const thumbnailsOpen = ref(false);
+/** Sibling-directory browser (bookDir) over the stage. */
+export const bookDirOpen = ref(false);
+/** Absolute directory currently listed in the bookDir view. */
+export const bookDirPath = ref("");
 export const altDown = ref(false);
 /** Circular page magnifier (follows pointer; includes OCR overlay). */
 export const magnifierOn = ref(false);
@@ -2453,6 +2547,8 @@ watch(comic, (book) => {
   if (!book) {
     stopPlay();
     thumbnailsOpen.value = false;
+    bookDirOpen.value = false;
+    bookDirPath.value = "";
   }
 });
 
@@ -2593,13 +2689,61 @@ export function closeDialogs() {
     thumbnailsOpen.value = false;
     return true;
   }
+  if (bookDirOpen.value) {
+    bookDirOpen.value = false;
+    return true;
+  }
   return false;
 }
 
 export function toggleThumbnails() {
   if (!comic.value || pageCount.value <= 0) return;
   thumbnailsOpen.value = !thumbnailsOpen.value;
-  if (thumbnailsOpen.value) stopPlay();
+  if (thumbnailsOpen.value) {
+    bookDirOpen.value = false;
+    stopPlay();
+  }
+}
+
+/** Parent directory of a file or folder path; null at filesystem root. */
+export function pathParent(path: string): string | null {
+  const raw = path.trim();
+  if (!raw) return null;
+  const win = raw.includes("\\");
+  let normalized = raw.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!normalized) return null;
+  if (/^[A-Za-z]:$/.test(normalized)) return null;
+  const slash = normalized.lastIndexOf("/");
+  if (slash < 0) return null;
+  if (slash === 0) return "/";
+  const parent = normalized.slice(0, slash);
+  if (/^[A-Za-z]:$/.test(parent)) {
+    return win ? `${parent}\\` : `${parent}/`;
+  }
+  return win ? parent.replace(/\//g, "\\") : parent;
+}
+
+export function toggleBookDir() {
+  if (!comic.value) return;
+  if (bookDirOpen.value) {
+    bookDirOpen.value = false;
+    return;
+  }
+  const parent = pathParent(comic.value.path);
+  if (!parent) {
+    notifyError(i18n.global.t("bookDirNoParent"));
+    return;
+  }
+  thumbnailsOpen.value = false;
+  bookDirPath.value = parent;
+  bookDirOpen.value = true;
+  stopPlay();
+}
+
+export function setBookDirPath(dir: string) {
+  const next = dir.trim();
+  if (!next) return;
+  bookDirPath.value = next;
 }
 
 export async function openArchiveDialog() {
@@ -2753,6 +2897,9 @@ export async function openComic(path: string) {
     return;
   }
   if (opening.value) return;
+  thumbnailsOpen.value = false;
+  bookDirOpen.value = false;
+  bookDirPath.value = "";
   showEmpty.value = false;
   opening.value = true;
   openingStatusText.value = null;
@@ -2876,6 +3023,8 @@ export async function closeComic() {
   window.clearTimeout(rememberTimer);
   stopPlay();
   thumbnailsOpen.value = false;
+  bookDirOpen.value = false;
+  bookDirPath.value = "";
   showFullscreenSidebar.value = false;
   try {
     // Force: last closed session wins across reader processes.
@@ -3253,6 +3402,24 @@ export async function boot() {
     });
   }
   persistedSettingsBaseline = captureSettingsPersistBaseline();
+  if (inTauri()) {
+    // Shell icons are cheap; refresh once after startup so association changes stick.
+    const scheduleTypeIconRefresh = () => {
+      void import("./lib/bookDir").then(({ refreshSupportedTypeIconsIdle }) => {
+        void refreshSupportedTypeIconsIdle();
+      });
+    };
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(() => scheduleTypeIconRefresh(), { timeout: 20_000 });
+    } else {
+      window.setTimeout(scheduleTypeIconRefresh, 4_000);
+    }
+  }
   watch(
     settings,
     () => {
@@ -4271,6 +4438,10 @@ function runShortcutAction(action: ShortcutActionId) {
     case "thumbnails":
       if (!comic.value) return;
       once(() => toggleThumbnails());
+      return;
+    case "bookDir":
+      if (!comic.value) return;
+      once(() => toggleBookDir());
       return;
     case "magnifier":
       if (!comic.value) return;

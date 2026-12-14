@@ -205,6 +205,8 @@ function scrollToIndex(
   options?: {
     align?: "center" | "auto";
     fromCenter?: number;
+    /** Edge inset for align:"auto" (px); keeps the tile off the viewport rim. */
+    padding?: number;
     behavior?: ScrollBehavior;
   },
 ): Promise<void> {
@@ -215,6 +217,7 @@ function scrollToIndex(
   const align = options?.align ?? "center";
   const fromCenter = options?.fromCenter ?? 0;
   const behavior = options?.behavior ?? "auto";
+  const padding = Math.max(0, options?.padding ?? 0);
   const viewH = Math.max(1, el.clientHeight || viewportH.value);
   const max = Math.max(0, totalHeight.value - viewH);
   let next: number;
@@ -223,11 +226,11 @@ function scrollToIndex(
   } else {
     const top = Math.floor(idx / cols.value) * stride.value;
     const bottom = top + stride.value;
-    const viewTop = el.scrollTop;
-    const viewBottom = viewTop + viewH;
+    const viewTop = el.scrollTop + padding;
+    const viewBottom = el.scrollTop + viewH - padding;
     next = el.scrollTop;
-    if (top < viewTop) next = top;
-    else if (bottom > viewBottom) next = bottom - viewH;
+    if (top < viewTop) next = top - padding;
+    else if (bottom > viewBottom) next = bottom - (viewH - padding);
   }
   next = Math.min(max, Math.max(0, next));
   if (behavior === "smooth") return animateScrollTop(el, next);

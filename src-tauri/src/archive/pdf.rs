@@ -244,6 +244,94 @@ pub fn render_pages(path: PathBuf, page_count: usize, password: Option<String>, 
     }
 }
 
+/// First page / first extractable image for book directory covers (no ExtractJob / session).
+pub fn peek_cover_bytes(
+    app: &AppHandle,
+    path: &Path,
+    locale: &str,
+    password: Option<&str>,
+    rasterize: bool,
+) -> Result<Vec<u8>, String> {
+    match plan_open(app, path, locale, password, rasterize)? {
+        PdfPlan::Embedded { images } => {
+            let first = images
+                .into_iter()
+                .next()
+                .ok_or_else(|| tr(locale, "没有找到图片", "No images found"))?;
+            Ok(first.bytes)
+        }
+        PdfPlan::Pdfium { .. } => render_page0_jpeg(app, path, locale, password),
+        PdfPlan::PdfiumImages { .. } => peek_first_pdfium_image(app, path, locale, password),
+    }
+}
+
+fn render_page0_jpeg(
+    app: &AppHandle,
+    path: &Path,
+    locale: &str,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let pdfium = try_load_pdfium(app)?;
+    let document = pdfium
+        .load_pdf_from_file(path, password)
+        .map_err(|err| format_pdf_err(err, locale, password.is_some()))?;
+    let page = document
+        .pages()
+        .get(0)
+        .map_err(|err| err.to_string())?;
+    let width = page.width().value;
+    let height = page.height().value;
+    let scale = scale_for(width, height);
+    let config = PdfRenderConfig::new()
+        .set_target_width((width * scale).round() as i32)
+        .set_maximum_height((height * scale).round() as i32);
+    let image = page
+        .render_with_config(&config)
+        .map_err(|err| err.to_string())?
+        .as_image();
+    encode_jpeg_bytes(&image)
+}
+
+fn peek_first_pdfium_image(
+    app: &AppHandle,
+    path: &Path,
+    locale: &str,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let pdfium = try_load_pdfium(app)?;
+    let document = pdfium
+        .load_pdf_from_file(path, password)
+        .map_err(|err| format_pdf_err(err, locale, password.is_some()))?;
+    for page in document.pages().iter() {
+        let mut found: Option<Vec<u8>> = None;
+        visit_page_objects(page.objects().iter(), &mut |img| {
+            if found.is_some() {
+                return;
+            }
+            if let Some((_ext, bytes)) = image_object_file_bytes(img) {
+                found = Some(bytes);
+            }
+        });
+        if let Some(bytes) = found {
+            return Ok(bytes);
+        }
+    }
+    Err(tr(
+        locale,
+        "未找到可导出的原始图片。",
+        "No extractable images found.",
+    ))
+}
+
+fn encode_jpeg_bytes(image: &image::DynamicImage) -> Result<Vec<u8>, String> {
+    let rgb = image.to_rgb8();
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92);
+    rgb.write_with_encoder(encoder)
+        .map_err(|err| err.to_string())?;
+    Ok(out)
+}
+
 pub fn extract_pdfium_images(path: PathBuf, password: Option<String>, job: &dyn ExtractSink) {
     if let Err(err) = extract_pdfium_images_inner(&path, password.as_deref(), job) {
         if job.cancelled() {

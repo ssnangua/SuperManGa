@@ -21,6 +21,7 @@ import BookmarkDialog from "./components/BookmarkDialog.vue";
 import ChapterRuleDialog from "./components/ChapterRuleDialog.vue";
 import TitleBar from "./components/TitleBar.vue";
 import ThumbnailsView from "./components/ThumbnailsView.vue";
+import BookDirView from "./components/BookDirView.vue";
 import Toolbar from "./components/Toolbar.vue";
 import ScrollView from "./components/ScrollView.vue";
 import AppButton from "./components/AppButton.vue";
@@ -72,6 +73,7 @@ import {
   sidebarWidthForLayout,
   startResizeSidebar,
   thumbnailsOpen,
+  bookDirOpen,
 } from "./reader";
 
 const { t } = useI18n();
@@ -101,7 +103,7 @@ function bumpPointerIdle() {
   window.clearTimeout(idleTimer);
   if (!chromeOverlay.value) return;
   idleTimer = window.setTimeout(() => {
-    if (document.querySelector(".menubar.reveal, .dock.reveal, .overlay-sb:hover, .sidebar-pane--float:hover")) {
+    if (document.querySelector(".menubar.reveal, .book-dir-crumbs.reveal, .dock.reveal, .overlay-sb:hover, .sidebar-pane--float:hover")) {
       bumpPointerIdle();
       return;
     }
@@ -147,20 +149,29 @@ function menubarMenuOpen() {
   return !!document.querySelector(".menubar.menu-open");
 }
 
+function inTopChrome(target: EventTarget | null) {
+  return (
+    target instanceof Element
+    && !!target.closest(".menubar, .book-dir-crumbs")
+  );
+}
+
 function updateChromeTopHover(event: PointerEvent) {
   if (menubarMenuOpen()) {
     chromeTop.value = true;
     return;
   }
-  const target = event.target;
-  const inBar = target instanceof Element && !!target.closest(".menubar");
-  if (inBar) {
+  if (inTopChrome(event.target)) {
     chromeTop.value = true;
     return;
   }
   if (chromeTop.value) {
-    const keep =
-      event.clientY <= FULLSCREEN_CHROME_ZONE && !inRightGutter(event.clientX);
+    // BookDir crumbs sit under the 32px menubar (~64px total when open).
+    const zone =
+      bookDirOpen.value
+        ? Math.max(FULLSCREEN_CHROME_ZONE, 64)
+        : FULLSCREEN_CHROME_ZONE;
+    const keep = event.clientY <= zone && !inRightGutter(event.clientX);
     if (!keep) chromeTop.value = false;
     return;
   }
@@ -305,6 +316,10 @@ function clearAlt() {
         <ThumbnailsView
           v-else-if="comic && thumbnailsOpen"
           :key="`thumbs-${comic.sessionId}`"
+        />
+        <BookDirView
+          v-else-if="comic && bookDirOpen"
+          :key="`shelf-${comic.sessionId}`"
         />
         <ScrollView
           v-else-if="comic && settings.readingMode === 'scroll'"

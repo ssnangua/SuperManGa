@@ -430,3 +430,47 @@ pub async fn try_archive_passwords(
     .await
     .map_err(|err| err.to_string())?
 }
+
+#[tauri::command]
+pub async fn list_book_dir(dir: String) -> Result<Vec<crate::book_dir::BookDirEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::list_dir(std::path::Path::new(&dir))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn peek_book_cover(
+    app: AppHandle,
+    path: String,
+    passwords: Option<Vec<String>>,
+    locale: String,
+    pdf_rasterize: Option<bool>,
+) -> Result<crate::book_dir::CoverPeek, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::peek_cover(
+            &app,
+            std::path::Path::new(&path),
+            passwords.as_deref().unwrap_or(&[]),
+            &locale,
+            pdf_rasterize.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn file_type_icon(
+    app: AppHandle,
+    ext: String,
+    force: Option<bool>,
+) -> Result<crate::book_dir::TypeIconPeek, String> {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::file_type_icon(&app, &ext, force)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}

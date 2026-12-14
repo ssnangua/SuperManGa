@@ -29,9 +29,8 @@ type TipState = {
 };
 
 const hovering = ref(false);
-const currentTip = reactive<TipState>({ text: "", x: 0, y: 0, left: 0, top: 0 });
+const scrubbing = ref(false);
 const hoverTip = reactive<TipState>({ text: "", x: 0, y: 0, left: 0, top: 0 });
-const currentTipEl = ref<HTMLElement | null>(null);
 const hoverTipEl = ref<HTMLElement | null>(null);
 
 const fill = computed(() => {
@@ -41,18 +40,8 @@ const fill = computed(() => {
   return `${ratio * 100}%`;
 });
 
-const showCurrentTip = computed(() => hovering.value && !!currentTip.text);
-/** Hide hover tip when it matches current (same text + same anchor). */
-const showHoverTip = computed(() => {
-  if (!hovering.value || !hoverTip.text) return false;
-  if (
-    hoverTip.text === currentTip.text
-    && Math.abs(hoverTip.x - currentTip.x) < 1
-  ) {
-    return false;
-  }
-  return true;
-});
+/** Pointer hover preview only — current value is shown beside the slider in host UI. */
+const showHoverTip = computed(() => hovering.value && !scrubbing.value && !!hoverTip.text);
 
 function tipText(value: number) {
   return `${value}${props.tipSuffix ?? ""}`;
@@ -98,8 +87,7 @@ async function layoutTip(
   tip.text = text;
   tip.x = x;
   tip.y = y;
-  // Provisional spot so a just-mounted tip is not stuck at 0,0 / stale coords
-  // while waiting for the DOM node (hover tip often mounts only after text ≠ current).
+  // Provisional spot so a just-mounted tip is not stuck at 0,0 / stale coords.
   tip.left = Math.round(x - 24);
   tip.top = Math.round(y - gap - 22);
 
@@ -125,29 +113,14 @@ async function layoutTip(
   tip.top = Math.round(top);
 }
 
-function syncTips(
-  input: HTMLElement,
-  hoverValue: number | null,
-  /** Use when modelValue has not flushed yet (pointer scrub). */
-  currentValue: number = props.modelValue,
-) {
-  const y = input.getBoundingClientRect().top;
+function syncHoverTip(input: HTMLElement, hoverValue: number) {
   void layoutTip(
-    currentTip,
-    () => currentTipEl.value,
-    anchorXForValue(input, currentValue),
-    y,
-    tipText(currentValue),
+    hoverTip,
+    () => hoverTipEl.value,
+    anchorXForValue(input, hoverValue),
+    input.getBoundingClientRect().top,
+    tipText(hoverValue),
   );
-  if (hoverValue != null) {
-    void layoutTip(
-      hoverTip,
-      () => hoverTipEl.value,
-      anchorXForValue(input, hoverValue),
-      y,
-      tipText(hoverValue),
-    );
-  }
 }
 
 function applyPointerValue(input: HTMLInputElement, event: PointerEvent) {
@@ -155,15 +128,14 @@ function applyPointerValue(input: HTMLInputElement, event: PointerEvent) {
   if (input.value !== String(value)) input.value = String(value);
   emit("update:modelValue", value);
   hovering.value = true;
-  // Emit is async to props — pass value so the tip moves with the thumb now.
-  syncTips(input, value, value);
+  hoverTip.text = "";
 }
 
 function onPointerEnter(event: PointerEvent) {
   hovering.value = true;
   const target = event.currentTarget;
-  if (!(target instanceof HTMLElement)) return;
-  syncTips(target, valueFromPointer(event));
+  if (!(target instanceof HTMLElement) || scrubbing.value) return;
+  syncHoverTip(target, valueFromPointer(event));
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -179,6 +151,8 @@ function onPointerDown(event: PointerEvent) {
   } catch {
     /* capture optional */
   }
+  scrubbing.value = true;
+  hoverTip.text = "";
   emit("scrub-start");
   applyPointerValue(target, event);
 }
@@ -187,11 +161,11 @@ function onPointerMove(event: PointerEvent) {
   const target = event.currentTarget;
   if (!(target instanceof HTMLInputElement)) return;
   hovering.value = true;
-  if (event.buttons !== 0) {
+  if (event.buttons !== 0 || scrubbing.value) {
     applyPointerValue(target, event);
     return;
   }
-  syncTips(target, valueFromPointer(event));
+  syncHoverTip(target, valueFromPointer(event));
 }
 
 function onPointerUp(event: PointerEvent) {
@@ -205,35 +179,29 @@ function onPointerUp(event: PointerEvent) {
       /* ignore */
     }
   }
+  scrubbing.value = false;
   emit("scrub-end");
 }
 
 function onPointerLeave() {
   hovering.value = false;
-  currentTip.text = "";
   hoverTip.text = "";
 }
 
 function onInput(event: Event) {
   const input = event.target;
   if (!(input instanceof HTMLInputElement)) return;
-  const value = snap(Number(input.value));
-  emit("update:modelValue", value);
-  hovering.value = true;
-  void layoutTip(
-    currentTip,
-    () => currentTipEl.value,
-    anchorXForValue(input, value),
-    input.getBoundingClientRect().top,
-    tipText(value),
-  );
+  emit("update:modelValue", snap(Number(input.value)));
 }
 
 function onScrubStart() {
+  scrubbing.value = true;
+  hoverTip.text = "";
   emit("scrub-start");
 }
 
 function onScrubEnd() {
+  scrubbing.value = false;
   emit("scrub-end");
 }
 </script>
@@ -260,16 +228,9 @@ function onScrubEnd() {
   />
   <Teleport to="body">
     <div
-      v-if="showCurrentTip"
-      ref="currentTipEl"
-      class="app-slider-tip app-slider-tip--current"
-      role="tooltip"
-      :style="{ left: `${currentTip.left}px`, top: `${currentTip.top}px` }"
-    >{{ currentTip.text }}</div>
-    <div
       v-if="showHoverTip"
       ref="hoverTipEl"
-      class="app-slider-tip app-slider-tip--hover"
+      class="app-slider-tip"
       role="tooltip"
       :style="{ left: `${hoverTip.left}px`, top: `${hoverTip.top}px` }"
     >{{ hoverTip.text }}</div>
@@ -345,13 +306,6 @@ function onScrubEnd() {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.app-slider-tip--current {
   z-index: var(--z-tip);
-}
-
-.app-slider-tip--hover {
-  z-index: calc(var(--z-tip) + 1);
 }
 </style>

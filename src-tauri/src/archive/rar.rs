@@ -70,6 +70,11 @@ pub fn list(path: &Path, password: Option<&[u8]>) -> Result<(Vec<String>, bool),
 
 /// Confirm the password by reading the first image entry (content encryption).
 pub fn verify_password(path: &Path, first_rel: &str, password: Option<&[u8]>) -> Result<(), String> {
+    read_entry(path, first_rel, password).map(|_| ())
+}
+
+/// Extract a single named entry's bytes (skips other members).
+pub fn read_entry(path: &Path, target_rel: &str, password: Option<&[u8]>) -> Result<Vec<u8>, String> {
     let mut archive = archive_with_password(path, password)
         .open_for_processing()
         .map_err(|err| map_rar_err(err, password.is_some()))?;
@@ -81,18 +86,18 @@ pub fn verify_password(path: &Path, first_rel: &str, password: Option<&[u8]>) ->
         };
         let name = header_name(&header.entry().filename);
         let directory = header.entry().is_directory();
-        if !directory && name == first_rel {
-            match header.read() {
-                Ok(_) => return Ok(()),
-                Err(err) => return Err(map_rar_err(err, password.is_some())),
-            }
+        if !directory && name == target_rel {
+            let (bytes, _) = header
+                .read()
+                .map_err(|err| map_rar_err(err, password.is_some()))?;
+            return Ok(bytes);
         }
         archive = match header.skip() {
             Ok(next) => next,
             Err(err) => return Err(map_rar_err(err, password.is_some())),
         };
     }
-    Ok(())
+    Err("rar entry not found".into())
 }
 
 pub fn extract(
