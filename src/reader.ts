@@ -24,7 +24,7 @@ import {
 } from "./lib/ocr/availability";
 import { installedOcrAssetIds, requiredOcrAssetIdsForEngine } from "./lib/ocr/assets";
 import { normalizeTextDetectorId } from "./lib/ocr/detectors";
-import { normalizeOcrEngineId } from "./lib/ocr/engines";
+import { clampSourceLangForOcrEngine, normalizeOcrEngineId } from "./lib/ocr/engines";
 import type { OcrPageResult, OcrRegion } from "./lib/ocr/types";
 import {
   nearFocusTranslatePages,
@@ -141,6 +141,26 @@ export interface Comic {
   protocolOrigin: string;
 }
 
+/** Per-comic reading view stored on the matching `history.json` entry. */
+export interface ComicViewPrefs {
+  readingMode: ReadingMode;
+  fitMode: FitMode;
+  fitFixedWidth: number;
+  fitOriginalScale: number;
+  direction: ReadingDirection;
+  zoom: number;
+  splitDoublePages: boolean;
+  isolateCover: boolean;
+  /** Omitted on older history rows; open then uses `reader.json` defaults. */
+  renderProfile?: RenderProfile;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  textDetector?: string;
+  ocrEngine?: string;
+  sourceLang?: string;
+}
+
 export interface HistoryItem {
   path: string;
   index: number;
@@ -148,6 +168,8 @@ export interface HistoryItem {
   title: string;
   /** Epoch ms of last progress save / close — merge keeps the newest. */
   updatedAt: number;
+  /** Last reading view for this comic; omitted on older history rows. */
+  view?: ComicViewPrefs;
 }
 
 export type ReadingDirection = "ltr" | "rtl";
@@ -571,6 +593,268 @@ export function normalizeModeFits(raw: unknown): ModeFits {
     }
   }
   return result;
+}
+
+function clampComicZoom(value: unknown): number {
+  const next = Number(value);
+  const zoom = Number.isFinite(next) ? next : 1;
+  return Math.max(settings.minZoom, Math.min(settings.maxZoom, zoom));
+}
+
+function normalizeComicLang(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+function comicEnhanceFromLive(): Pick<
+  ComicViewPrefs,
+  | "renderProfile"
+  | "brightness"
+  | "contrast"
+  | "saturation"
+  | "textDetector"
+  | "ocrEngine"
+  | "sourceLang"
+> {
+  const ocrEngine = normalizeOcrEngineId(settings.translation.ocrEngine);
+  return {
+    renderProfile: normalizeRenderProfile(settings.renderProfile),
+    brightness: normalizeColorPercent(settings.brightness),
+    contrast: normalizeColorPercent(settings.contrast),
+    saturation: normalizeColorPercent(settings.saturation),
+    textDetector: normalizeTextDetectorId(settings.translation.textDetector),
+    ocrEngine,
+    sourceLang: clampSourceLangForOcrEngine(
+      ocrEngine,
+      normalizeComicLang(settings.translation.sourceLang, "auto"),
+    ),
+  };
+}
+
+function comicEnhanceFromSaved(saved: Record<string, unknown> | null | undefined): ReturnType<typeof comicEnhanceFromLive> {
+  const defaults = defaultTranslationSettings();
+  const translation =
+    saved?.translation && typeof saved.translation === "object"
+      ? (saved.translation as Record<string, unknown>)
+      : null;
+  const ocrEngine = normalizeOcrEngineId(translation?.ocrEngine ?? defaults.ocrEngine);
+  return {
+    renderProfile: normalizeRenderProfile(saved?.renderProfile ?? "bicubic"),
+    brightness: normalizeColorPercent(saved?.brightness ?? 100),
+    contrast: normalizeColorPercent(saved?.contrast ?? 100),
+    saturation: normalizeColorPercent(saved?.saturation ?? 100),
+    textDetector: normalizeTextDetectorId(translation?.textDetector ?? defaults.textDetector),
+    ocrEngine,
+    sourceLang: clampSourceLangForOcrEngine(
+      ocrEngine,
+      normalizeComicLang(translation?.sourceLang, defaults.sourceLang),
+    ),
+  };
+}
+
+function comicEnhanceFromHistory(src: Record<string, unknown>): Partial<ComicViewPrefs> {
+  const out: Partial<ComicViewPrefs> = {};
+  if (Object.prototype.hasOwnProperty.call(src, "renderProfile")) {
+    out.renderProfile = normalizeRenderProfile(src.renderProfile);
+  }
+  if (Object.prototype.hasOwnProperty.call(src, "brightness")) {
+    out.brightness = normalizeColorPercent(src.brightness);
+  }
+  if (Object.prototype.hasOwnProperty.call(src, "contrast")) {
+    out.contrast = normalizeColorPercent(src.contrast);
+  }
+  if (Object.prototype.hasOwnProperty.call(src, "saturation")) {
+    out.saturation = normalizeColorPercent(src.saturation);
+  }
+  if (Object.prototype.hasOwnProperty.call(src, "textDetector")) {
+    out.textDetector = normalizeTextDetectorId(src.textDetector);
+  }
+  if (Object.prototype.hasOwnProperty.call(src, "ocrEngine")) {
+    out.ocrEngine = normalizeOcrEngineId(src.ocrEngine);
+  }
+  if (Object.prototype.hasOwnProperty.call(src, "sourceLang")) {
+    out.sourceLang = normalizeComicLang(src.sourceLang, "auto");
+  }
+  return out;
+}
+
+function comicViewFromModeFit(
+  readingMode: ReadingMode,
+  fit: ModeFitSettings,
+  zoom: unknown,
+  split: boolean,
+  isolate: boolean,
+): ComicViewPrefs {
+  const mode = normalizeReadingMode(readingMode);
+  const next = normalizeModeFit(fit, mode);
+  return {
+    readingMode: mode,
+    fitMode: next.fitMode,
+    fitFixedWidth: next.fitFixedWidth,
+    fitOriginalScale: next.fitOriginalScale,
+    direction: next.direction,
+    zoom: clampComicZoom(zoom),
+    splitDoublePages: split,
+    isolateCover: isolate,
+  };
+}
+
+function captureComicViewPrefs(): ComicViewPrefs {
+  const readingMode = normalizeReadingMode(settings.readingMode);
+  return {
+    ...comicViewFromModeFit(
+      readingMode,
+      modeFit(readingMode),
+      settings.zoom,
+      !!splitDoublePages.value,
+      !!isolateCover.value,
+    ),
+    ...comicEnhanceFromLive(),
+  };
+}
+
+function defaultComicViewPrefs(): ComicViewPrefs {
+  const readingMode = normalizeReadingMode(settings.readingMode);
+  return {
+    ...comicViewFromModeFit(
+      readingMode,
+      modeFit(readingMode),
+      settings.zoom,
+      false,
+      false,
+    ),
+    ...comicEnhanceFromLive(),
+  };
+}
+
+function normalizeComicViewPrefs(raw: unknown): ComicViewPrefs | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Record<string, unknown>;
+  const readingMode = normalizeReadingMode(src.readingMode);
+  const legacyFits =
+    src.modeFits && typeof src.modeFits === "object"
+      ? (src.modeFits as Record<string, unknown>)
+      : null;
+  const fitSource = legacyFits?.[readingMode] ?? src;
+  return {
+    ...comicViewFromModeFit(
+      readingMode,
+      normalizeModeFit(fitSource, readingMode),
+      src.zoom,
+      src.splitDoublePages === true,
+      src.isolateCover === true,
+    ),
+    ...comicEnhanceFromHistory(src),
+  };
+}
+
+function snapshotDefaultComicView(savedReader?: Record<string, unknown> | null) {
+  if (savedReader) {
+    const readingMode = normalizeReadingMode(savedReader.readingMode);
+    const fits = normalizeModeFits(savedReader.modeFits);
+    defaultComicView = {
+      ...comicViewFromModeFit(
+        readingMode,
+        fits[readingMode],
+        savedReader.zoom,
+        false,
+        false,
+      ),
+      ...comicEnhanceFromSaved(savedReader),
+    };
+    return;
+  }
+  defaultComicView = defaultComicViewPrefs();
+}
+
+function comicViewFallbackPrefs(): ComicViewPrefs {
+  return defaultComicView ?? defaultComicViewPrefs();
+}
+
+function resolveComicViewPrefs(prefs: ComicViewPrefs | null | undefined): Required<
+  Pick<
+    ComicViewPrefs,
+    | "readingMode"
+    | "fitMode"
+    | "fitFixedWidth"
+    | "fitOriginalScale"
+    | "direction"
+    | "zoom"
+    | "splitDoublePages"
+    | "isolateCover"
+    | "renderProfile"
+    | "brightness"
+    | "contrast"
+    | "saturation"
+    | "textDetector"
+    | "ocrEngine"
+    | "sourceLang"
+  >
+> {
+  const fallback = comicViewFallbackPrefs();
+  const next = prefs ? normalizeComicViewPrefs(prefs) : null;
+  const reading = next ?? fallback;
+  const ocrEngine = normalizeOcrEngineId(next?.ocrEngine ?? fallback.ocrEngine);
+  return {
+    readingMode: reading.readingMode,
+    fitMode: reading.fitMode,
+    fitFixedWidth: reading.fitFixedWidth,
+    fitOriginalScale: reading.fitOriginalScale,
+    direction: reading.direction,
+    zoom: reading.zoom,
+    splitDoublePages: reading.splitDoublePages,
+    isolateCover: reading.isolateCover,
+    renderProfile: normalizeRenderProfile(next?.renderProfile ?? fallback.renderProfile),
+    brightness: normalizeColorPercent(next?.brightness ?? fallback.brightness),
+    contrast: normalizeColorPercent(next?.contrast ?? fallback.contrast),
+    saturation: normalizeColorPercent(next?.saturation ?? fallback.saturation),
+    textDetector: normalizeTextDetectorId(next?.textDetector ?? fallback.textDetector),
+    ocrEngine,
+    sourceLang: clampSourceLangForOcrEngine(
+      ocrEngine,
+      normalizeComicLang(next?.sourceLang ?? fallback.sourceLang, "auto"),
+    ),
+  };
+}
+
+function comicViewPrefsEqual(left: ComicViewPrefs | undefined, right: ComicViewPrefs): boolean {
+  const normalized = normalizeComicViewPrefs(left);
+  if (!normalized) return false;
+  try {
+    return JSON.stringify(normalized) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
+
+/** Apply a comic view without treating it as a `reader.json` default change. */
+function applyComicViewPrefs(prefs: ComicViewPrefs) {
+  const next = resolveComicViewPrefs(prefs);
+  const prevPersist = suppressSettingsPersist;
+  suppressSettingsPersist = true;
+  try {
+    settings.readingMode = next.readingMode;
+    settings.modeFits[next.readingMode] = normalizeModeFit(next, next.readingMode);
+    setZoom(next.zoom);
+    splitDoublePages.value = next.splitDoublePages;
+    isolateCover.value = next.isolateCover;
+    settings.renderProfile = next.renderProfile;
+    settings.brightness = next.brightness;
+    settings.contrast = next.contrast;
+    settings.saturation = next.saturation;
+    settings.translation.textDetector = next.textDetector;
+    settings.translation.ocrEngine = next.ocrEngine;
+    settings.translation.sourceLang = next.sourceLang;
+  } finally {
+    suppressSettingsPersist = prevPersist;
+  }
+  rememberPersistedSetting("readingMode", settings.readingMode);
+  rememberPersistedSetting("modeFits", toRaw(settings.modeFits));
+  rememberPersistedSetting("zoom", settings.zoom);
+  rememberPersistedSetting("renderProfile", settings.renderProfile);
+  rememberPersistedSetting("brightness", settings.brightness);
+  rememberPersistedSetting("contrast", settings.contrast);
+  rememberPersistedSetting("saturation", settings.saturation);
+  rememberPersistedSetting("translation", toRaw(settings.translation));
 }
 
 export function normalizeFileAssociations(value: unknown): string[] {
@@ -1180,6 +1464,8 @@ export function toggleMinimalist() {
   settings.minimalist = !settings.minimalist;
 }
 export const history = ref<HistoryItem[]>([]);
+/** `reader.json` view prefs used when opening a comic that is not in history. */
+let defaultComicView: ComicViewPrefs | null = null;
 /** When false, startup skips the most recent file. Closing a file clears this; opening one sets it. */
 let resumeSession = true;
 export const comic = ref<Comic | null>(null);
@@ -2052,9 +2338,9 @@ export const bookDirPath = ref("");
 export const altDown = ref(false);
 /** Circular page magnifier (follows pointer; includes OCR overlay). */
 export const magnifierOn = ref(false);
-/** Session-only: treat each source image as two half-pages (not persisted). */
+/** Treat each source image as two half-pages; restored from the comic's history view. */
 export const splitDoublePages = ref(false);
-/** Session-only: show cover alone in double-page mode (not persisted). */
+/** Show cover alone in double-page mode; restored from the comic's history view. */
 export const isolateCover = ref(false);
 
 export function toggleMagnifier() {
@@ -2925,6 +3211,7 @@ export async function reloadSettingsFromDisk(): Promise<void> {
       passwordBook: normalizePasswordBook(savedPasswordBook),
       translation: mergeLoadedTranslation(savedApp?.translation, sessionSnap),
     } as Partial<Settings>);
+    snapshotDefaultComicView(savedReader);
     // Keep the display-only resolved path; disk pin stays empty.
     settings.cacheDir = prevCacheDir;
     settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
@@ -3075,6 +3362,9 @@ export async function openComic(path: string) {
         measuring.value = false;
         measureDone.value = countedMeasured(info.pages);
         measureTotal.value = info.pages.length;
+        const previous = history.value.find((item) => item.path === info.path);
+        applyComicViewPrefs(previous?.view ?? defaultComicView ?? defaultComicViewPrefs());
+        void refreshTranslationPrereqs();
         let index = 0;
         let offset = 0;
         if (info.initialIndex != null) {
@@ -3084,17 +3374,14 @@ export async function openComic(path: string) {
             splitDoublePages.value,
             modeFit().direction,
           );
-        } else {
-          const previous = history.value.find((item) => item.path === info.path);
-          if (previous) {
-            index = logicalFromPhysical(
-              previous.index,
-              "full",
-              splitDoublePages.value,
-              modeFit().direction,
-            );
-            offset = clampOffset(previous.offset);
-          }
+        } else if (previous) {
+          index = logicalFromPhysical(
+            previous.index,
+            "full",
+            splitDoublePages.value,
+            modeFit().direction,
+          );
+          offset = clampOffset(previous.offset);
         }
         scrollOffset.value = settings.readingMode === "scroll" ? offset : 0;
         setIndex(index, settings.readingMode === "scroll");
@@ -3573,6 +3860,28 @@ export async function boot() {
     // Re-prioritize queue after a page turn (neighbors / book batch; do not cancel).
     if (ocrEnabled.value) scheduleTranslateBookResync();
   });
+  watch(
+    () =>
+      [
+        settings.readingMode,
+        settings.zoom,
+        settings.modeFits,
+        splitDoublePages.value,
+        isolateCover.value,
+        settings.renderProfile,
+        settings.brightness,
+        settings.contrast,
+        settings.saturation,
+        settings.translation.textDetector,
+        settings.translation.ocrEngine,
+        settings.translation.sourceLang,
+      ] as const,
+    () => {
+      if (!comic.value) return;
+      scheduleRemember();
+    },
+    { deep: true },
+  );
   watch(translationTargetPages, () => {
     scheduleExtractPriority();
   });
@@ -3875,7 +4184,7 @@ async function pollCurrentStamp() {
     const offset = scrollOffset.value;
     const title = comic.value.title;
     history.value = [
-      { path, index, offset, title, updatedAt: Date.now() },
+      { path, index, offset, title, updatedAt: Date.now(), view: captureComicViewPrefs() },
       ...history.value.filter((entry) => entry.path !== path),
     ];
     await openComic(path);
@@ -3933,6 +4242,7 @@ async function restore() {
     settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
     settings.contextMenu = !!settings.contextMenu;
     setZoom(settings.zoom);
+    snapshotDefaultComicView();
     history.value = normalizeHistoryList(savedHistory);
     resumeSession = savedResume !== false;
     if (isLocale(savedLocale)) i18n.global.locale.value = savedLocale;
@@ -4131,6 +4441,18 @@ async function persistSettings() {
                 if (key === "translation") continue;
                 rememberPersistedSetting(key, readerPatch[key]);
               }
+              if (
+                Object.prototype.hasOwnProperty.call(readerPatch, "readingMode")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "modeFits")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "zoom")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "renderProfile")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "brightness")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "contrast")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "saturation")
+                || Object.prototype.hasOwnProperty.call(readerPatch, "translation")
+              ) {
+                snapshotDefaultComicView();
+              }
             }
             if (translationTouched) {
               rememberPersistedSetting(
@@ -4158,7 +4480,10 @@ function normalizeHistoryItem(raw: Partial<HistoryItem> & { path?: string }): Hi
   const title = typeof raw.title === "string" ? raw.title : "";
   const updatedAt =
     typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? Math.max(0, raw.updatedAt) : 0;
-  return { path, index, offset, title, updatedAt };
+  const view = normalizeComicViewPrefs(raw.view);
+  return view
+    ? { path, index, offset, title, updatedAt, view }
+    : { path, index, offset, title, updatedAt };
 }
 
 function normalizeHistoryList(raw: HistoryItem[] | null | undefined): HistoryItem[] {
@@ -4251,6 +4576,7 @@ async function upsertHistory(opts?: { force?: boolean }) {
     return;
   }
   const offset = settings.readingMode === "scroll" ? clampOffset(scrollOffset.value) : 0;
+  const view = captureComicViewPrefs();
   const item: HistoryItem = {
     path: comic.value.path,
     // Persist physical index so toggling split does not corrupt resume points.
@@ -4258,6 +4584,7 @@ async function upsertHistory(opts?: { force?: boolean }) {
     offset,
     title: comic.value.title,
     updatedAt: Date.now(),
+    view,
   };
   const head = history.value[0];
   if (
@@ -4266,7 +4593,8 @@ async function upsertHistory(opts?: { force?: boolean }) {
     head.path === item.path &&
     head.index === item.index &&
     head.title === item.title &&
-    Math.abs(clampOffset(head.offset) - offset) < 1e-4
+    Math.abs(clampOffset(head.offset) - offset) < 1e-4 &&
+    comicViewPrefsEqual(head.view, view)
   ) {
     return;
   }

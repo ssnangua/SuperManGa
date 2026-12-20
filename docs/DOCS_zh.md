@@ -398,6 +398,8 @@ sequenceDiagram
 | `scroll` | 条漫纵向连续滚动；视口附近挂图；方向键上下按步长滚动 |
 | `splitDoublePages` | **切分为两页**：按开页方向把每张图均分为两页，双页模式下会并排拼回 |
 
+阅读模式、切分为两页、首页单独显示，以及当前模式的缩放 / 开页方向 / 固定宽度 / 原图缩放和缩放倍率，连同重采样、亮度 / 对比度 / 饱和度、文字检测器、OCR 引擎和 OCR 源语言，都写在该漫画的 `history.json` 条目 `view` 里。目标语言和翻译服务保存在 `reader.json`，所有漫画共用。重新打开历史中的漫画时先恢复这份 `view`，再按物理页码定位。尚未进入历史的漫画使用 `reader.json` 里对应默认值；切分和首页单独显示默认为关。较早的历史条目若缺少后一组字段，打开时用 `reader.json` 补齐。翻译开关仍只作用于当前会话，关书或换书后关闭。漫画掉出历史条数后，对应阅读偏好一并丢弃。
+
 章节划分（前端 [`src/lib/chapters.ts`](../src/lib/chapters.ts)）：
 
 ```mermaid
@@ -575,7 +577,7 @@ flowchart LR
 
 SuperManGaData/
 ├── reader.json          # theme / locale / passwordBook / app / reader / convert / *Window
-├── history.json         # 最近打开（高频写盘，独立于 prefs）
+├── history.json         # 最近打开（高频写盘，独立于 prefs；含每本漫画的阅读 view：模式 / 缩放 / 重采样 / 色彩 / OCR 选项）
 ├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
 ├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
 ├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化
@@ -586,7 +588,7 @@ SuperManGaData/
 └── convert-tmp/         # 批量转换临时目录
 ```
 
-`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive。磁盘上：`theme` / `locale` / `passwordBook` 在最外层；`app` 为更新、代理、翻译服务、系统集成等全局项；`reader` 为阅读行为与阅读界面；`convert` 为转换选项；`readerWindow` / `convertWindow` / `logWindow` 为各窗口几何。写入方先落盘 `reader.json`；其他进程在系统文件监视报告该文件（或 `data-root.json`）变化后重载共享项。`reader.translation` 为当前服务商 / OCR / 检测器 / 语言及文字叠层样式；`app.translation` 为密钥与各服务配置等。`ReaderPrefs` 含阅读画布 `backgroundColor`，并以 `themeBackgroundColors.{dark,light}` 分别记住亮 / 暗主题下的自定义背景（切主题时保存 / 恢复，避免被默认黑白冲掉）。设置 → 常规可启用共用「密码本」（顶层 `passwordBook`，阅读侧开关 `reader.passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
+`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive。磁盘上：`theme` / `locale` / `passwordBook` 在最外层；`app` 为更新、代理、翻译服务、系统集成等全局项；`reader` 为阅读行为与阅读界面；`convert` 为转换选项；`readerWindow` / `convertWindow` / `logWindow` 为各窗口几何。写入方先落盘 `reader.json`；其他进程在系统文件监视报告该文件（或 `data-root.json`）变化后重载共享项。`reader.translation` 保存翻译服务、目标语言和文字叠层样式（全局共用），以及 OCR 引擎 / 检测器 / 源语言的默认值（已进入历史的漫画以该条 `view` 为准）；`app.translation` 为密钥与各服务配置等。`ReaderPrefs` 含阅读画布 `backgroundColor`，并以 `themeBackgroundColors.{dark,light}` 分别记住亮 / 暗主题下的自定义背景（切主题时保存 / 恢复，避免被默认黑白冲掉）。设置 → 常规可启用共用「密码本」（顶层 `passwordBook`，阅读侧开关 `reader.passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
 
 共享前端控件（`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon` 等）走 Element 风格 API：`AppButton` 支持 `type` / `plain` / `text` / `link`、`typeOnHover`（默认色，悬停再套 type）、`underline`；危险清空类操作常用 `plain` + `type="warning"` + `typeOnHover`。`AppIcon` 用 CSS 变量 `--icon-size` 定尺寸（父级可覆盖；`size` prop 仅在显式传入时写入变量），raw SVG 经 `normalizeSvg` 去 xml/宽高。按钮焦点环仅 `:focus-visible`（键盘），鼠标点击不留强调边框。
 
