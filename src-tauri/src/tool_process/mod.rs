@@ -271,15 +271,24 @@ pub fn create_host_window(app: &AppHandle, spec: &ToolSpec, req: &ToolRequest) -
         .resizable(true)
         .decorations(true)
         .focused(true)
-        .visible(true)
+        .visible(false)
         .theme(Some(theme));
     // Convert defaults to always-on-top; the UI can turn it off and persist the choice.
     if spec.id == CONVERT.id {
         builder = builder.always_on_top(true);
     }
     let window = builder.build().map_err(|err| err.to_string())?;
+    crate::window_state::restore_named_window(
+        app,
+        &window,
+        "convertWindow",
+        spec.min_width,
+        spec.min_height,
+    );
     #[cfg(windows)]
     crate::window_state::apply_native_window_icons(&window);
+    let _ = window.show();
+    let _ = window.set_focus();
 
     if req.locale.is_some() || req.theme.is_some() {
         let _ = window.emit(

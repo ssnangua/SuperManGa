@@ -161,7 +161,7 @@ export async function listOcrAssets(): Promise<OcrAssetInfo[]> {
     return OCR_ASSET_CATALOG.map((item) => ({
       id: item.id,
       kind: item.kind,
-      installed: localStorage.getItem(`asset:${item.id}`) === "1",
+      installed: false,
       outdated: false,
       bytes: item.approxBytes,
       path: null,
@@ -183,8 +183,7 @@ export async function installOcrAsset(id: string, network: DownloadNetworkConfig
   if (!item) throw new Error("unknown asset");
   return runAssetDownload("ocr", id, async () => {
     if (!inTauri()) {
-      localStorage.setItem(`asset:${id}`, "1");
-      return;
+      throw new Error("install requires desktop app");
     }
     await invoke("install_ocr_asset", {
       id: item.id,

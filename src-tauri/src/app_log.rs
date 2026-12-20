@@ -311,12 +311,15 @@ pub async fn open_log_window(
         .resizable(true)
         .decorations(true)
         .focused(true)
-        .visible(true)
+        .visible(false)
         .theme(Some(native_theme))
         .build()
         .map_err(|err| err.to_string())?;
+    crate::window_state::restore_named_window(&app, &window, "logWindow", 480.0, 280.0);
     #[cfg(windows)]
     crate::window_state::apply_native_window_icons(&window);
+    let _ = window.show();
+    let _ = window.set_focus();
     Ok(())
 }
 

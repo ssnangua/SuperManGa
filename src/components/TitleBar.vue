@@ -12,6 +12,7 @@ import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
 import AppMenu from "./AppMenu.vue";
 import AppSlider from "./AppSlider.vue";
+import AppVirtualList from "./AppVirtualList.vue";
 import {
   isNeuralProfile,
   neuralProfileForAsset,
@@ -400,10 +401,46 @@ function rebindHistoryTypeIconUrls() {
   }
 }
 
-function prefetchHistoryTypeIcons() {
+/** Menu row: 6px pad + 18px line + 6px pad. */
+const HISTORY_ROW_STRIDE = 30;
+const HISTORY_LIST_MIN_HEIGHT = 48;
+
+function historyListWindowMax(): number {
+  if (typeof window === "undefined") return HISTORY_LIST_MIN_HEIGHT;
+  return Math.max(HISTORY_LIST_MIN_HEIGHT, window.innerHeight);
+}
+
+const historyListMaxHeight = ref(historyListWindowMax());
+
+const historyListHeightPx = computed(() => {
+  const n = history.value.length;
+  if (n <= 0) return 0;
+  return Math.min(n * HISTORY_ROW_STRIDE, historyListMaxHeight.value);
+});
+
+const historyMenuWidthPx = computed(() => {
+  let maxChars = 10;
   for (const item of history.value) {
+    maxChars = Math.max(maxChars, fileName(item).length);
+  }
+  return Math.min(420, Math.max(200, maxChars * 8 + 56));
+});
+
+function historyItemKey(index: number): string {
+  return history.value[index]?.path ?? String(index);
+}
+
+function prefetchHistoryTypeIcons(indices?: number[]) {
+  const items = indices
+    ? indices.map((index) => history.value[index]).filter((item): item is HistoryItem => !!item)
+    : history.value;
+  for (const item of items) {
     void ensureHistoryTypeIcon(historyIconKey(item));
   }
+}
+
+function onHistoryVisible(indices: number[]) {
+  prefetchHistoryTypeIcons(indices);
 }
 
 function closeMenus() {
@@ -568,14 +605,14 @@ function openShortcuts() {
 function showHistorySub() {
   languageOpen.value = false;
   historyOpen.value = true;
-  void refreshHistoryFromStore().then(() => prefetchHistoryTypeIcons());
+  void refreshHistoryFromStore();
 }
 
 function toggleHistorySub() {
   languageOpen.value = false;
   historyOpen.value = !historyOpen.value;
   if (historyOpen.value) {
-    void refreshHistoryFromStore().then(() => prefetchHistoryTypeIcons());
+    void refreshHistoryFromStore();
   }
 }
 
@@ -589,7 +626,7 @@ function toggleLanguageSub() {
   languageOpen.value = !languageOpen.value;
 }
 
-watch([open, historyOpen, languageOpen, translateSub], () => {
+watch([open, historyOpen, languageOpen, translateSub, () => history.value.length], () => {
   void clampMenus();
 });
 
@@ -611,6 +648,7 @@ async function clampMenus() {
       }
     }
   }
+  historyListMaxHeight.value = historyListWindowMax();
   await nextTick();
   for (const menu of menus) {
     if (!menu.classList.contains("sub")) continue;
@@ -632,9 +670,8 @@ async function clampMenus() {
   }
   await nextTick();
   for (const menu of menus) {
+    if (menu.getClientRects().length === 0) continue;
     const rect = menu.getBoundingClientRect();
-    if (rect.bottom <= window.innerHeight - pad) continue;
-    const available = Math.floor(Math.max(120, window.innerHeight - pad - rect.top));
     const list = [...menu.children].find(
       (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains("history-list"),
     );
@@ -649,9 +686,16 @@ async function clampMenus() {
         (parseFloat(styles.borderTopWidth) || 0) +
         (parseFloat(styles.borderBottomWidth) || 0);
       const footH = foot?.offsetHeight ?? 0;
-      list.style.maxHeight = `${Math.max(48, Math.floor(available - footH - chrome))}px`;
+      const available = Math.floor(window.innerHeight - pad - rect.top);
+      historyListMaxHeight.value = Math.max(
+        HISTORY_LIST_MIN_HEIGHT,
+        Math.floor(available - footH - chrome),
+      );
+      list.style.maxHeight = `${historyListMaxHeight.value}px`;
       continue;
     }
+    if (rect.bottom <= window.innerHeight - pad) continue;
+    const available = Math.floor(Math.max(120, window.innerHeight - pad - rect.top));
     menu.style.maxHeight = `${available}px`;
     menu.classList.add("is-clamped");
   }
@@ -690,27 +734,40 @@ onBeforeUnmount(() => {
           <button type="button" @click="run(openFolderDialog)"><AppIcon name="folderOpen" /><span class="label">{{ t('openFolder') }}</span><span class="key">{{ shortcutDisplay('openFolder') }}</span></button>
           <div class="has-sub" @mouseenter="showHistorySub" @mouseleave="historyOpen = false">
             <button type="button" @click="toggleHistorySub"><span class="menu-ico" aria-hidden="true"></span><span class="label">{{ t('history') }}</span><span class="key"><AppIcon name="expand" /></span></button>
-            <AppMenu v-show="historyOpen" sub class="history-menu">
+            <AppMenu
+              v-show="historyOpen"
+              sub
+              class="history-menu"
+              :style="{ width: `${historyMenuWidthPx}px` }"
+            >
               <button v-if="history.length === 0" type="button" disabled>{{ t('historyEmpty') }}</button>
               <template v-else>
-                <div class="history-list">
-                  <button
-                    v-for="item in history"
-                    :key="item.path"
-                    type="button"
-                    :title="item.path"
-                    @click="openHistory(item)"
+                <div class="history-list" :style="{ height: `${historyListHeightPx}px` }">
+                  <AppVirtualList
+                    class="history-virtual"
+                    :item-count="history.length"
+                    :row-stride="HISTORY_ROW_STRIDE"
+                    :item-key="historyItemKey"
+                    @visible-indices="onHistoryVisible"
                   >
-                    <img
-                      v-if="historyTypeIconUrl(item)"
-                      class="history-type-icon"
-                      :src="historyTypeIconUrl(item)"
-                      alt=""
-                      draggable="false"
-                    />
-                    <span v-else class="menu-ico" aria-hidden="true" />
-                    <span class="label">{{ fileName(item) }}</span>
-                  </button>
+                    <template #default="{ index }">
+                      <button
+                        type="button"
+                        :title="history[index]!.path"
+                        @click="openHistory(history[index]!)"
+                      >
+                        <img
+                          v-if="historyTypeIconUrl(history[index]!)"
+                          class="history-type-icon"
+                          :src="historyTypeIconUrl(history[index]!)"
+                          alt=""
+                          draggable="false"
+                        />
+                        <span v-else class="menu-ico" aria-hidden="true" />
+                        <span class="label">{{ fileName(history[index]!) }}</span>
+                      </button>
+                    </template>
+                  </AppVirtualList>
                 </div>
                 <div class="history-foot">
                   <div class="sep"></div>

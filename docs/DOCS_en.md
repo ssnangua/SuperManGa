@@ -58,13 +58,13 @@ npm run dev
 - Encrypted PDFs / PDF rasterization need pdfium; release `beforeBuildCommand` and CI fetch per target and bundle it.
 - Dev server defaults to `http://localhost:1420` (`devUrl` in `tauri.conf.json`).
 
-**Browser demo (no local files):**
+**Optional UI demo (session-only; no settings persistence):**
 
 ```
 http://localhost:1420/?demo=1
 ```
 
-Uses a synthetic 24-page book to exercise the UI.
+Uses a synthetic 24-page book to exercise the UI. Settings/history persist only via the desktop `reader.json` / `history.json` stores — there is no browser-side storage path.
 
 ### 2.3 Local build and Windows portable package
 
@@ -283,7 +283,8 @@ SuperManGa/
         ├── book_dir.rs       # Book directory listing, cover peek/compress, type icons
         ├── secrets.rs        # Translation keys (keyring + file fallback)
         ├── instance.rs       # Primary-instance lock (Win mutex / Unix flock)
-        ├── ui_bus.rs         # Cross-reader theme/locale sync (IPC beside data-root.json)
+        ├── ui_bus.rs         # Cross-reader UI bus (IPC beside data-root.json)
+        ├── store_watch.rs    # OS file watch on reader.json / data-root.json
         ├── tool_process/     # Global tool hosts (convert today; bookshelf later)
         ├── macos_dock_menu.rs # macOS Dock “Open New Window”
         ├── windows_jumplist.rs # Windows taskbar Jump List “Open New Window”
@@ -572,7 +573,7 @@ Custom path is recorded in `data-root.json` under the fixed OS app-data director
 └── secrets/             # Translation API key file fallback (app-bound)
 
 SuperManGaData/
-├── reader.json          # settings / reader / convert / window (plugin-store)
+├── reader.json          # theme / locale / passwordBook / app / reader / convert / *Window
 ├── history.json         # recent-open list (high churn; separate from prefs)
 ├── pdfium/              # Runtime-downloaded pdfium (if not bundled)
 ├── data/                # Runtime / upscale / detector / OCR packs + manifest.json
@@ -584,7 +585,7 @@ SuperManGaData/
 └── convert-tmp/         # Batch convert scratch
 ```
 
-`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` merges one live reactive bag, while disk is strict `settings` (`AppSettings`) + `reader` (`ReaderPrefs`). Only shared changes broadcast `settingsChanged`; peers merge `settings` only. `reader.translation` holds provider / OCR / detector / langs and overlay text style; `settings.translation` holds secrets and service config. `ReaderPrefs` includes the reading canvas `backgroundColor`, with `themeBackgroundColors.{dark,light}` remembering per-theme custom backgrounds across theme toggles (so defaults do not wipe user colors). Settings → General can enable the shared password book (`settings.passwordBook` / `passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all. Cover cache and type-icon cache can be cleared separately in settings (independent of comic cache, etc.).
+`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` merges one live reactive bag. On disk, `theme` / `locale` / `passwordBook` sit at the top level; `app` holds process-wide options (updates, proxy, translation services, shell integration); `reader` holds reading behavior and view prefs; `convert` holds convert options; `readerWindow` / `convertWindow` / `logWindow` hold each window’s geometry. Writers persist `reader.json`; other processes reload shared fields when the OS watcher reports the file (or `data-root.json`) changed. `reader.translation` holds provider / OCR / detector / langs and overlay text style; `app.translation` holds secrets and service config. `ReaderPrefs` includes the reading canvas `backgroundColor`, with `themeBackgroundColors.{dark,light}` remembering per-theme custom backgrounds across theme toggles (so defaults do not wipe user colors). Settings → General can enable the shared password book (top-level `passwordBook`, reader switch `reader.passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all. Cover cache and type-icon cache can be cleared separately in settings (independent of comic cache, etc.).
 
 Shared UI primitives (`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon`, …) follow an Element-like API: `AppButton` supports `type` / `plain` / `text` / `link`, `typeOnHover` (default chrome until hover applies type), and `underline`. Destructive clears typically use `plain` + `type="warning"` + `typeOnHover`. `AppIcon` sizes via CSS `--icon-size` (parents may override; the `size` prop only sets the variable when passed); raw SVGs go through `normalizeSvg` (strip xml / fixed width-height). Focus accent on buttons is `:focus-visible` only (no leftover ring after mouse click).
 

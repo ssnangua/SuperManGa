@@ -58,13 +58,13 @@ npm run dev
 - 加密 PDF / PDF 栅格化依赖 pdfium；发版时 `beforeBuildCommand` 与 CI 会按目标平台拉取并打进包。
 - 开发服务器默认 `http://localhost:1420`（见 `tauri.conf.json` 的 `devUrl`）。
 
-**浏览器演示（不读本地文件）：**
+**可选 UI 演示（仅会话内，不持久化设置）：**
 
 ```
 http://localhost:1420/?demo=1
 ```
 
-用程序生成的 24 页演示界面与阅读交互。
+用程序生成的 24 页演示界面与阅读交互。设置/历史仍只由桌面端 `reader.json` / `history.json` 持久化；纯浏览器下无后端存储。
 
 ### 2.3 本机构建与 Windows 便携包
 
@@ -283,7 +283,8 @@ SuperManGa/
         ├── book_dir.rs       # 书籍目录列表、封面 peek/压缩、类型图标
         ├── secrets.rs        # 翻译密钥（keyring + 文件回退）
         ├── instance.rs       # 主实例互斥（Win 互斥 / Unix flock）
-        ├── ui_bus.rs         # 阅读器间 theme/locale 同步（IPC 与 data-root.json 同级）
+        ├── ui_bus.rs         # 阅读器间 UI 总线（IPC 与 data-root.json 同级）
+        ├── store_watch.rs    # 用系统文件监视同步 reader.json / data-root.json
         ├── tool_process/     # 全局工具进程（当前 convert；预留书架）
         ├── macos_dock_menu.rs # macOS Dock 右键「打开新窗口」
         ├── windows_jumplist.rs # Windows 任务栏 Jump List「打开新窗口」
@@ -572,7 +573,7 @@ flowchart LR
 └── secrets/             # 翻译 API 密钥文件回退（应用绑定）
 
 SuperManGaData/
-├── reader.json          # settings / reader / convert / window（plugin-store）
+├── reader.json          # theme / locale / passwordBook / app / reader / convert / *Window
 ├── history.json         # 最近打开（高频写盘，独立于 prefs）
 ├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
 ├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
@@ -584,7 +585,7 @@ SuperManGaData/
 └── convert-tmp/         # 批量转换临时目录
 ```
 
-`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive，磁盘严格拆成 `settings`（`AppSettings`）与 `reader`（`ReaderPrefs`）。共享项变更才广播 `settingsChanged`，对端只合并 `settings`。`reader.translation` 为当前服务商 / OCR / 检测器 / 语言及文字叠层样式；`settings.translation` 为密钥与各服务配置等。`ReaderPrefs` 含阅读画布 `backgroundColor`，并以 `themeBackgroundColors.{dark,light}` 分别记住亮 / 暗主题下的自定义背景（切主题时保存 / 恢复，避免被默认黑白冲掉）。设置 → 常规可启用共用「密码本」（`settings.passwordBook` / `passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
+`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive。磁盘上：`theme` / `locale` / `passwordBook` 在最外层；`app` 为更新、代理、翻译服务、系统集成等全局项；`reader` 为阅读行为与阅读界面；`convert` 为转换选项；`readerWindow` / `convertWindow` / `logWindow` 为各窗口几何。写入方先落盘 `reader.json`；其他进程在系统文件监视报告该文件（或 `data-root.json`）变化后重载共享项。`reader.translation` 为当前服务商 / OCR / 检测器 / 语言及文字叠层样式；`app.translation` 为密钥与各服务配置等。`ReaderPrefs` 含阅读画布 `backgroundColor`，并以 `themeBackgroundColors.{dark,light}` 分别记住亮 / 暗主题下的自定义背景（切主题时保存 / 恢复，避免被默认黑白冲掉）。设置 → 常规可启用共用「密码本」（顶层 `passwordBook`，阅读侧开关 `reader.passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
 
 共享前端控件（`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon` 等）走 Element 风格 API：`AppButton` 支持 `type` / `plain` / `text` / `link`、`typeOnHover`（默认色，悬停再套 type）、`underline`；危险清空类操作常用 `plain` + `type="warning"` + `typeOnHover`。`AppIcon` 用 CSS 变量 `--icon-size` 定尺寸（父级可覆盖；`size` prop 仅在显式传入时写入变量），raw SVG 经 `normalizeSvg` 去 xml/宽高。按钮焦点环仅 `:focus-visible`（键盘），鼠标点击不留强调边框。
 

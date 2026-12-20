@@ -5,16 +5,18 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { load, type Store } from "@tauri-apps/plugin-store";
-import { APP_UI_SYNC_EVENT, type AppUiSync } from "./lib/appLog";
 import { getCacheDir, getHistoryStorePath, getReaderStorePath } from "./lib/cacheDir";
 import {
   normalizePasswordBook,
   prependPassword,
 } from "./lib/passwordBook";
 import {
+  STORE_KEY_APP,
   STORE_KEY_HISTORY,
+  STORE_KEY_LOCALE,
+  STORE_KEY_PASSWORD_BOOK,
   STORE_KEY_READER,
-  STORE_KEY_SETTINGS,
+  STORE_KEY_THEME,
 } from "./lib/settingsStore";
 import {
   isTranslationPipelineReady,
@@ -74,7 +76,10 @@ import { ensureFocusTapGuard } from "./lib/focusTap";
 import { nudgeStageScroll, planStageStep, remainingStageScroll, stageOverflows } from "./lib/stagePointer";
 import { parseBookmarks, serializeBookmarks, type Bookmark } from "./lib/bookmarks";
 import { bindDisplayScale, screenScale } from "./lib/displayScale";
+import { withReaderJsonLock } from "./lib/readerJsonLock";
+import { withStoreWriteLock } from "./lib/storeWriteLock";
 import { initWindowState, persistWindowState } from "./lib/windowState";
+import { applyDocumentTheme, readUiBoot } from "./lib/uiThemeHint";
 import {
   isNeuralProfile,
   neuralAssetId,
@@ -168,8 +173,8 @@ export const ASSOC_GROUPS = [
 ] as const;
 
 /**
- * Shared app prefs — `reader.json` key `settings`.
- * Dirty patches broadcast `settingsChanged`; peers merge only this bag.
+ * Runtime shared prefs. Disk splits them: top-level `theme` / `passwordBook`,
+ * `app` for process-wide options, and reader-oriented fields inside `reader`.
  */
 export interface AppSettings {
   autoLoadHistory: boolean;
@@ -209,8 +214,8 @@ export interface AppSettings {
 }
 
 /**
- * Reader-window prefs — `reader.json` key `reader`.
- * Persisted locally; not broadcast / not applied from peer settings sync.
+ * Reader view prefs stored in `reader.json` key `reader` with other reader fields.
+ * Live peer reload keeps the in-memory view; disk still holds the last write.
  */
 export interface ReaderPrefs {
   /** Active reading-stage color (mirrors `themeBackgroundColors[theme]`). */
@@ -281,19 +286,13 @@ export type Settings = Omit<AppSettings, "translation"> &
     translation: TranslationSettings;
   };
 
-const APP_SETTINGS_KEYS = [
-  "autoLoadHistory",
+const TOP_LEVEL_PREF_KEYS = ["theme", "passwordBook"] as const;
+
+const APP_PREF_KEYS = [
   "checkUpdateOnStartup",
   "fetchDataManifestOnStartup",
-  "syncCurrentFile",
-  "readSubfolder",
-  "pdfRasterize",
-  "chapterRules",
-  "historyCount",
-  "theme",
   "contextMenu",
   "fileAssociations",
-  "shortcuts",
   "translation",
   "cacheDir",
   "proxyEnabled",
@@ -302,9 +301,19 @@ const APP_SETTINGS_KEYS = [
   "proxyPort",
   "proxyUser",
   "proxyPass",
+] as const;
+
+/** Reader fields that other windows/processes should pick up on file-watch reload. */
+const READER_SHARED_KEYS = [
+  "autoLoadHistory",
+  "syncCurrentFile",
+  "readSubfolder",
+  "pdfRasterize",
+  "chapterRules",
+  "historyCount",
+  "shortcuts",
   "passwordBookEnabled",
-  "passwordBook",
-] as const satisfies readonly (keyof AppSettings)[];
+] as const;
 
 const READER_PREFS_KEYS = [
   "backgroundColor",
@@ -353,8 +362,11 @@ const READER_PREFS_KEYS = [
   "translation",
 ] as const satisfies readonly (keyof ReaderPrefs)[];
 
-const APP_SETTINGS_KEY_SET = new Set<string>(APP_SETTINGS_KEYS);
+const TOP_LEVEL_PREF_KEY_SET = new Set<string>(TOP_LEVEL_PREF_KEYS);
+const APP_PREF_KEY_SET = new Set<string>(APP_PREF_KEYS);
+const READER_SHARED_KEY_SET = new Set<string>(READER_SHARED_KEYS);
 const READER_PREFS_KEY_SET = new Set<string>(READER_PREFS_KEYS);
+const READER_STORE_KEYS = [...READER_SHARED_KEYS, ...READER_PREFS_KEYS] as const;
 
 function pickKeyedFields(
   raw: Record<string, unknown>,
@@ -367,9 +379,9 @@ function pickKeyedFields(
   return out;
 }
 
-/** Exact `settings` store bag (AppSettings keys only; translation without session picks). */
-function toAppSettingsBag(bag: Record<string, unknown>): Record<string, unknown> {
-  const out = pickKeyedFields(bag, APP_SETTINGS_KEYS);
+/** Exact `app` store bag (translation without session picks). */
+function toAppPrefsBag(bag: Record<string, unknown>): Record<string, unknown> {
+  const out = pickKeyedFields(bag, APP_PREF_KEYS);
   if (out.translation != null) {
     out.translation = stripTranslationSessionPrefs(
       mergeTranslationSettings(out.translation as Partial<TranslationSettings>),
@@ -378,24 +390,41 @@ function toAppSettingsBag(bag: Record<string, unknown>): Record<string, unknown>
   return out;
 }
 
-/** Exact `reader` store bag (ReaderPrefs keys only; translation = session picks). */
-function toReaderPrefsBag(
+/** Exact `reader` store bag (shared reader fields + view prefs; translation = session picks). */
+function toReaderStoreBag(
   bag: Record<string, unknown>,
   translation: TranslationSettings,
 ): Record<string, unknown> {
-  const out = pickKeyedFields(bag, READER_PREFS_KEYS);
+  const out = pickKeyedFields(bag, READER_STORE_KEYS);
   out.translation = pickTranslationSessionPrefs(
     (bag.translation as Partial<TranslationSettings> | undefined) ?? translation,
   );
   return out;
 }
 
-function isAppSettingsKey(key: string): boolean {
-  return APP_SETTINGS_KEY_SET.has(key);
+function isTopLevelPrefKey(key: string): boolean {
+  return TOP_LEVEL_PREF_KEY_SET.has(key);
+}
+
+function isAppPrefKey(key: string): boolean {
+  return APP_PREF_KEY_SET.has(key);
+}
+
+function isReaderSharedKey(key: string): boolean {
+  return READER_SHARED_KEY_SET.has(key);
 }
 
 function isReaderPrefsKey(key: string): boolean {
   return READER_PREFS_KEY_SET.has(key);
+}
+
+function isPersistedPrefKey(key: string): boolean {
+  return (
+    isTopLevelPrefKey(key) ||
+    isAppPrefKey(key) ||
+    isReaderSharedKey(key) ||
+    isReaderPrefsKey(key)
+  );
 }
 
 function mergeLoadedTranslation(
@@ -411,6 +440,12 @@ function pickReaderPrefsWithoutTranslation(
   const out = pickKeyedFields(raw, READER_PREFS_KEYS);
   delete out.translation;
   return out;
+}
+
+function pickReaderSharedFields(
+  raw: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  return pickKeyedFields(raw ?? {}, READER_SHARED_KEYS);
 }
 
 export const ARCHIVE_EXTS = [
@@ -763,26 +798,27 @@ function alignCanvas() {
   if (themeBackgrounds.has(background) && background !== canvasColor[theme]) {
     settings.themeBackgroundColors[theme] = canvasColor[theme];
   }
+  // Both slots collapsed to one stock color (bad theme-watch stash / single legacy bg).
+  const dark = settings.themeBackgroundColors.dark.trim().toLowerCase();
+  const light = settings.themeBackgroundColors.light.trim().toLowerCase();
+  if (dark === light && themeBackgrounds.has(dark)) {
+    settings.themeBackgroundColors = { dark: canvasColor.dark, light: canvasColor.light };
+  }
   settings.backgroundColor = settings.themeBackgroundColors[theme];
 }
 
 const initialSettings = defaultSettings();
-if (!inTauri()) {
-  try {
-    const saved = JSON.parse(localStorage.getItem("supermanga") || "{}");
-    const savedSettings = saved.settings ?? {};
-    const savedReader = saved.reader ?? {};
-    if (savedSettings?.theme === "light") {
-      initialSettings.theme = "light";
-      initialSettings.themeBackgroundColors = normalizeThemeBackgroundColors(
-        savedReader.themeBackgroundColors,
-        savedReader.backgroundColor ?? savedSettings.backgroundColor,
-        "light",
-      );
-      initialSettings.backgroundColor = initialSettings.themeBackgroundColors.light;
-    }
-  } catch {
-    // Keep the dark default when stored settings cannot be read.
+// Seed first Vue paint from Rust-injected boot (`reader.json`); otherwise defaults.
+{
+  const boot = readUiBoot();
+  if (boot) {
+    initialSettings.theme = boot.theme;
+    initialSettings.themeBackgroundColors = normalizeThemeBackgroundColors(
+      boot.themeBackgroundColors,
+      boot.backgroundColor,
+      boot.theme,
+    );
+    initialSettings.backgroundColor = initialSettings.themeBackgroundColors[boot.theme];
   }
 }
 
@@ -801,7 +837,25 @@ function normalizeShortcutOverrides(raw: unknown): Partial<Record<ShortcutAction
 }
 
 function applySettings(saved: Partial<Settings>) {
-  Object.assign(settings, defaultSettings(), saved);
+  // Avoid Object.assign(defaultSettings()) briefly writing theme:"dark" then the
+  // real value — that used to schedule stale persist/notify of dark.
+  const prevBroadcast = suppressPeerUiBroadcast;
+  const prevPersist = suppressSettingsPersist;
+  suppressPeerUiBroadcast = true;
+  suppressSettingsPersist = true;
+  const defaults = defaultSettings();
+  const finalTheme = themeKey(
+    (saved.theme as ThemeName | undefined) ?? settings.theme ?? defaults.theme,
+  );
+  try {
+    const { theme: _defaultTheme, ...defaultRest } = defaults;
+    const { theme: _savedTheme, ...savedRest } = saved;
+    Object.assign(settings, defaultRest, savedRest);
+    settings.theme = finalTheme;
+  } finally {
+    suppressPeerUiBroadcast = prevBroadcast;
+    suppressSettingsPersist = prevPersist;
+  }
   settings.readingMode = normalizeReadingMode(settings.readingMode);
   settings.modeFits = normalizeModeFits(saved.modeFits);
   settings.renderProfile = normalizeRenderProfile(settings.renderProfile);
@@ -848,7 +902,7 @@ function applySettings(saved: Partial<Settings>) {
   settings.playIntervalMs = clampInt(saved.playIntervalMs, 1, 10000, 2500);
   settings.playAfterScrollPageMs = clampInt(saved.playAfterScrollPageMs, 0, 60000, 800);
   settings.playNoScrollPageMs = clampInt(saved.playNoScrollPageMs, 1, 60000, 2500);
-  settings.historyCount = clampInt(saved.historyCount, 0, 99, 20);
+  settings.historyCount = clampInt(saved.historyCount, 0, Number.MAX_SAFE_INTEGER, 20);
   settings.spreadGap = clampInt(saved.spreadGap, 0, 200, 0);
   settings.stagePadX = clampInt(saved.stagePadX, 0, 400, 0);
   settings.stagePadY = clampInt(saved.stagePadY, 0, 400, 0);
@@ -1034,49 +1088,50 @@ export function pageColorFilter(): string {
 
 /** When true, theme/locale came from another reader — apply locally, do not rebroadcast. */
 let suppressPeerUiBroadcast = false;
+/** When true, settings watch must not schedule persist (peer reload / internal sync). */
+let suppressSettingsPersist = false;
+/** False until `start()` finishes store hydrate — theme watch must not persist before then. */
+let ready = false;
+/** Drops stale theme persist/notify when theme flips again before the prior write finishes. */
+let themeSyncEpoch = 0;
 
-watch(() => settings.theme, (theme, prevTheme) => {
-  const next = themeKey(theme);
-  if (theme !== next) {
-    settings.theme = next;
-    return;
-  }
-  document.documentElement.classList.toggle("theme-light", next === "light");
-  document.documentElement.style.colorScheme = next;
-  // Sync native window chrome (title bar).
-  if (inTauri()) {
-    void getCurrentWindow().setTheme(next).catch(() => {});
-    void import("./lib/appLog").then(({ broadcastUiSync }) => broadcastUiSync({ theme: next }));
-    if (!suppressPeerUiBroadcast) {
-      void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
-        syncConvertWindowUi({ theme: next }),
-      );
-      void import("./lib/appLog").then(({ broadcastPeerUiSync }) =>
-        broadcastPeerUiSync({ theme: next }),
-      );
+watch(
+  () => settings.theme,
+  (theme) => {
+    const next = themeKey(theme);
+    if (theme !== next) {
+      settings.theme = next;
+      return;
     }
-  }
-  // Swap reading canvas: stash the leaving theme, restore the entering one.
-  if (prevTheme !== undefined) {
-    const prev = themeKey(prevTheme);
-    if (prev !== next) {
-      settings.themeBackgroundColors[prev] = normalizeHexColor(
-        settings.backgroundColor,
-        canvasColor[prev],
-      );
-      settings.backgroundColor = normalizeHexColor(
-        settings.themeBackgroundColors[next],
-        canvasColor[next],
-      );
+    applyDocumentTheme(next);
+    if (inTauri()) {
+      void getCurrentWindow().setTheme(next).catch(() => {});
     }
-  } else {
+    // Restore the active theme's canvas only — never stash here.
+    // Stashing the leaving theme is done in `setTheme(..., { swapCanvas: true })`
+    // (user toggle / peer chrome sync), not during `applySettings` restore.
     settings.backgroundColor = normalizeHexColor(
       settings.themeBackgroundColors[next] ?? settings.backgroundColor,
       canvasColor[next],
     );
     settings.themeBackgroundColors[next] = settings.backgroundColor;
-  }
-}, { immediate: true });
+    if (!ready || suppressPeerUiBroadcast) return;
+    const epoch = ++themeSyncEpoch;
+    // Persist first — other processes pick up theme via reader.json watch.
+    void (async () => {
+      await persistSettings();
+      if (epoch !== themeSyncEpoch) return;
+      if (inTauri()) {
+        try {
+          await invoke("patch_reader_store_key", { key: STORE_KEY_THEME, value: next });
+        } catch {
+          // persistSettings already attempted; merge is a safety net
+        }
+      }
+    })();
+  },
+  { immediate: true },
+);
 
 // Keep the active theme slot in sync when the user edits 设置 → 阅读 → 背景色.
 watch(
@@ -1100,8 +1155,25 @@ watch(
   { immediate: true },
 );
 
+/**
+ * Apply UI theme. Pass `swapCanvas: true` for user/peer toggles so the leaving
+ * theme's reading background is stashed before the slot for `next` is restored.
+ * Store restore (`applySettings`) assigns `settings.theme` directly — no stash.
+ */
+export function setTheme(next: ThemeName, opts?: { swapCanvas?: boolean }) {
+  const target = themeKey(next);
+  const prev = themeKey(settings.theme);
+  if (opts?.swapCanvas && prev !== target) {
+    settings.themeBackgroundColors[prev] = normalizeHexColor(
+      settings.backgroundColor,
+      canvasColor[prev],
+    );
+  }
+  settings.theme = target;
+}
+
 export function toggleTheme() {
-  settings.theme = settings.theme === "light" ? "dark" : "light";
+  setTheme(settings.theme === "light" ? "dark" : "light", { swapCanvas: true });
 }
 
 export function toggleMinimalist() {
@@ -2331,8 +2403,6 @@ let store: Store | null = null;
 /** Separate high-churn store (`history.json`); not the prefs `store`. */
 let historyStore: Store | null = null;
 
-const LOCAL_HISTORY_KEY = "supermanga-history";
-
 export function bindScroll(
   fn: ((dy: number, animate?: boolean) => boolean) | null,
   host: HTMLElement | null = null,
@@ -2344,7 +2414,6 @@ export function bindScroll(
 export function bindPageStage(el: HTMLElement | null) {
   pageStage = el;
 }
-let ready = false;
 let started = false;
 let lastAction = 0;
 
@@ -2817,24 +2886,29 @@ export async function openNewWindow() {
   });
 }
 
-/** Reload shared settings (+ locale) from disk into this process (peer sync). */
-/** Peer sync: reload shared `settings` (+ locale) only; keep in-memory `reader` prefs. */
+/** Peer sync: reload shared prefs (+ locale/theme/password book); keep in-memory reader view. */
 export async function reloadSettingsFromDisk(): Promise<void> {
   if (!store) return;
   suppressSettingsPersist = true;
   suppressPeerUiBroadcast = true;
   try {
     await store.reload({ ignoreDefaults: true });
-    const savedSettings = await store.get<Partial<AppSettings>>(STORE_KEY_SETTINGS);
-    const savedLocale = await store.get<Locale>("locale");
+    const savedApp = await store.get<Partial<AppSettings>>(STORE_KEY_APP);
+    const savedReader = await store.get<Record<string, unknown>>(STORE_KEY_READER);
+    const savedTheme = await store.get<ThemeName>(STORE_KEY_THEME);
+    const savedPasswordBook = await store.get<unknown>(STORE_KEY_PASSWORD_BOOK);
+    const savedLocale = await store.get<Locale>(STORE_KEY_LOCALE);
     const prevCacheDir = settings.cacheDir;
     const raw = toRaw(settings) as Record<string, unknown>;
     const readerSnap = pickReaderPrefsWithoutTranslation(raw);
     const sessionSnap = pickTranslationSessionPrefs(settings.translation);
     applySettings({
-      ...(savedSettings ?? {}),
+      ...(savedApp ?? {}),
+      ...pickReaderSharedFields(savedReader),
       ...readerSnap,
-      translation: mergeLoadedTranslation(savedSettings?.translation, sessionSnap),
+      theme: savedTheme === "light" || savedTheme === "dark" ? savedTheme : settings.theme,
+      passwordBook: normalizePasswordBook(savedPasswordBook),
+      translation: mergeLoadedTranslation(savedApp?.translation, sessionSnap),
     } as Partial<Settings>);
     // Keep the display-only resolved path; disk pin stays empty.
     settings.cacheDir = prevCacheDir;
@@ -3393,17 +3467,6 @@ export async function setLocale(next: Locale, opts?: { fromPeer?: boolean }) {
     await persistSettings();
   }
   await syncTitle();
-  if (inTauri()) {
-    void import("./lib/appLog").then(({ broadcastUiSync }) => broadcastUiSync({ locale: next }));
-    if (!opts?.fromPeer) {
-      void import("./lib/convertWindow").then(({ syncConvertWindowUi }) =>
-        syncConvertWindowUi({ locale: next }),
-      );
-      void import("./lib/appLog").then(({ broadcastPeerUiSync }) =>
-        broadcastPeerUiSync({ locale: next }),
-      );
-    }
-  }
 }
 
 export { screenScale };
@@ -3422,29 +3485,12 @@ export async function boot() {
   tickClock();
   window.setInterval(tickClock, 1000);
   if (inTauri()) {
-    void listen<AppUiSync>(APP_UI_SYNC_EVENT, (event) => {
-      const payload = event.payload;
-      if (payload.settingsChanged) {
+    // Config sync: reload when reader.json changes (other processes / windows).
+    void import("./lib/readerStoreWatch").then(({ listenReaderStoreChanged }) =>
+      listenReaderStoreChanged(() => {
         void reloadSettingsFromDisk().catch(() => {});
-        return;
-      }
-      // Fast path for tool windows / pre-persist theme·locale hints.
-      if (payload.theme === "light" || payload.theme === "dark") {
-        if (settings.theme !== payload.theme) {
-          suppressPeerUiBroadcast = true;
-          try {
-            settings.theme = payload.theme;
-          } finally {
-            suppressPeerUiBroadcast = false;
-          }
-        }
-      }
-      if (payload.locale && isLocale(payload.locale)) {
-        if (i18n.global.locale.value !== payload.locale) {
-          void setLocale(payload.locale, { fromPeer: true });
-        }
-      }
-    });
+      }),
+    );
   }
   persistedSettingsBaseline = captureSettingsPersistBaseline();
   if (inTauri()) {
@@ -3748,14 +3794,42 @@ export async function boot() {
       })();
     }
   });
-  // Persist only — paired log window is closed from Rust on reader Destroyed
-  // (beforeunload also fires on page refresh and must not close the log window).
+  // Refresh / non-Tauri unload. Tauri window close uses onCloseRequested below —
+  // skip here so we do not fire-and-forget a parallel reload+save that can clobber
+  // an in-flight theme flush (and race the convert tool process on reader.json).
   window.addEventListener("beforeunload", () => {
+    if (tauriCloseFlushInFlight) return;
     // Force so the last-closed window wins even if page/offset did not change.
     void rememberSession({ force: true });
     void persistSettings();
     void persistWindowState();
   });
+  // Await flush before close. Note: Tauri's onCloseRequested calls destroy() when
+  // not prevented — needs core:window:allow-destroy. After flush we omit
+  // preventDefault so it can destroy.
+  if (inTauri()) {
+    const win = getCurrentWindow();
+    let closeFlushed = false;
+    void win.onCloseRequested(async (event) => {
+      if (closeFlushed) return;
+      event.preventDefault();
+      tauriCloseFlushInFlight = true;
+      try {
+        await rememberSession({ force: true });
+        await persistSettings();
+        await persistWindowState();
+      } catch (error) {
+        console.error(error);
+      }
+      closeFlushed = true;
+      // Re-request close; this time we do not preventDefault → API destroys the window.
+      try {
+        await win.close();
+      } catch {
+        // Already gone.
+      }
+    });
+  }
   if (launchPath) await openComic(launchPath);
   else if (resume) await openComic(resume);
 }
@@ -3821,17 +3895,23 @@ async function syncCacheDirFromBackend() {
 async function restore() {
   if (inTauri()) {
     const storePath = await getReaderStorePath();
-    store = await load(storePath, { autoSave: 200, defaults: {} });
+    // autoSave must stay off: every set() would rewrite the whole in-memory cache and
+    // race the convert tool process on reader.json (theme clobber on close-order).
+    store = await load(storePath, { autoSave: false, defaults: {} });
     historyStore = await load(await getHistoryStorePath(), { autoSave: false, defaults: {} });
-    const savedSettings = await store.get<Partial<AppSettings>>(STORE_KEY_SETTINGS);
-    const savedReader = await store.get<Partial<ReaderPrefs>>(STORE_KEY_READER);
+    const savedApp = await store.get<Partial<AppSettings>>(STORE_KEY_APP);
+    const savedReader = await store.get<Partial<ReaderPrefs> & Record<string, unknown>>(STORE_KEY_READER);
+    const savedTheme = await store.get<ThemeName>(STORE_KEY_THEME);
+    const savedPasswordBook = await store.get<unknown>(STORE_KEY_PASSWORD_BOOK);
     const savedHistory = await historyStore.get<HistoryItem[]>(STORE_KEY_HISTORY);
-    const savedLocale = await store.get<Locale>("locale");
+    const savedLocale = await store.get<Locale>(STORE_KEY_LOCALE);
     const savedResume = await store.get<boolean>("resumeSession");
     applySettings({
-      ...(savedSettings ?? {}),
+      ...(savedApp ?? {}),
       ...(savedReader ?? {}),
-      translation: mergeLoadedTranslation(savedSettings?.translation, savedReader?.translation),
+      theme: savedTheme === "light" || savedTheme === "dark" ? savedTheme : undefined,
+      passwordBook: normalizePasswordBook(savedPasswordBook),
+      translation: mergeLoadedTranslation(savedApp?.translation, savedReader?.translation),
     });
     // Never treat a previously saved absolute cacheDir as a custom pin.
     settings.cacheDir = "";
@@ -3843,7 +3923,7 @@ async function restore() {
     if (isLocale(savedLocale)) i18n.global.locale.value = savedLocale;
     else {
       i18n.global.locale.value = detectSystemLocale();
-      await store.set("locale", i18n.global.locale.value);
+      await store.set(STORE_KEY_LOCALE, i18n.global.locale.value);
     }
     const sessionAfterLoad = pickTranslationSessionPrefs(settings.translation);
     settings.translation = await hydrateTranslationSecretsFromVault(settings.translation);
@@ -3852,36 +3932,16 @@ async function restore() {
     alignCanvas();
     return;
   }
-  const raw = localStorage.getItem("supermanga");
-  if (!raw) {
-    i18n.global.locale.value = detectSystemLocale();
-    history.value = normalizeHistoryList(readLocalHistory());
-    return;
-  }
-  const saved = JSON.parse(raw) as {
-    settings?: Partial<AppSettings>;
-    reader?: Partial<ReaderPrefs>;
-    locale?: Locale;
-    resumeSession?: boolean;
-  };
-  applySettings({
-    ...(saved.settings ?? {}),
-    ...(saved.reader ?? {}),
-    translation: mergeLoadedTranslation(saved.settings?.translation, saved.reader?.translation),
-  });
-  settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
-  settings.contextMenu = !!settings.contextMenu;
-  setZoom(settings.zoom);
-  history.value = normalizeHistoryList(readLocalHistory());
-  resumeSession = saved.resumeSession !== false;
-  if (isLocale(saved.locale)) i18n.global.locale.value = saved.locale;
-  else i18n.global.locale.value = detectSystemLocale();
-  alignCanvas();
+  // Desktop-only app: without Tauri there is no settings store (no localStorage parallel path).
+  i18n.global.locale.value = detectSystemLocale();
+  history.value = [];
 }
 
 let settingsPersistTimer = 0;
 let settingsPersistChain: Promise<void> = Promise.resolve();
 let historyPersistChain: Promise<void> = Promise.resolve();
+/** Set while Tauri CloseRequested is flushing — suppresses racing beforeunload writes. */
+let tauriCloseFlushInFlight = false;
 
 function schedulePersistSettings() {
   if (!ready) return;
@@ -3890,9 +3950,6 @@ function schedulePersistSettings() {
     void persistSettings();
   }, 250);
 }
-
-/** When true, settings watch must not schedule persist (peer reload / internal sync). */
-let suppressSettingsPersist = false;
 
 /**
  * Top-level settings/reader keys this process mutated since the last successful persist.
@@ -3929,7 +3986,7 @@ function captureSettingsPersistBaseline(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(raw)) {
     if (SETTINGS_PERSIST_SKIP.has(key)) continue;
-    if (!isAppSettingsKey(key) && !isReaderPrefsKey(key)) continue;
+    if (!isPersistedPrefKey(key)) continue;
     out[key] = cloneSettingsPersistValue(raw[key]);
   }
   return out;
@@ -3945,7 +4002,7 @@ function collectDirtySettingsKeys() {
   const raw = toRaw(settings) as Record<string, unknown>;
   for (const key of Object.keys(raw)) {
     if (SETTINGS_PERSIST_SKIP.has(key)) continue;
-    if (!isAppSettingsKey(key) && !isReaderPrefsKey(key)) continue;
+    if (!isPersistedPrefKey(key)) continue;
     if (!settingsPersistEqual(raw[key], persistedSettingsBaseline[key])) {
       dirtySettingsKeys.add(key);
     }
@@ -3956,6 +4013,9 @@ function buildPersistPatchValue(key: string, raw: Record<string, unknown>): unkn
   if (key === "passwordBook") {
     return normalizePasswordBook(raw.passwordBook);
   }
+  if (key === "historyCount") {
+    return clampInt(raw.historyCount, 0, Number.MAX_SAFE_INTEGER, 20);
+  }
   return cloneSettingsPersistValue(raw[key]);
 }
 
@@ -3964,102 +4024,114 @@ async function persistSettings() {
   window.clearTimeout(settingsPersistTimer);
   settingsPersistChain = settingsPersistChain
     .catch(() => {})
-    .then(async () => {
-      collectDirtySettingsKeys();
-      const dirtyKeys = Array.from(dirtySettingsKeys);
-      dirtySettingsKeys.clear();
-      // Sync into a copy only — never reassign settings.translation here.
-      // Replacing that object re-fires the deep settings watch + OCR clear watch,
-      // which made the overlay flicker between empty and covered forever.
-      const translationForDisk = syncAiApiKeyIntoVendorSlot(settings.translation);
-      if (store) {
-        if (dirtyKeys.length) {
-          let vaultOk = false;
-          const touchingTranslation = dirtyKeys.includes("translation");
-          if (touchingTranslation) {
-            try {
-              await persistTranslationSecretsToVault(translationForDisk);
-              vaultOk = true;
-            } catch {
-              vaultOk = false;
+    .then(() =>
+      withStoreWriteLock(async () => {
+        collectDirtySettingsKeys();
+        const dirtyKeys = Array.from(dirtySettingsKeys);
+        dirtySettingsKeys.clear();
+        // Sync into a copy only — never reassign settings.translation here.
+        // Replacing that object re-fires the deep settings watch + OCR clear watch,
+        // which made the overlay flicker between empty and covered forever.
+        const translationForDisk = syncAiApiKeyIntoVendorSlot(settings.translation);
+        if (store) {
+          const readerStore = store;
+          const locale = i18n.global.locale.value;
+          await withReaderJsonLock(async () => {
+            if (!dirtyKeys.length) {
+              // Locale-only (or no-op): still reload — never save() a stale full cache.
+              await readerStore.reload({ ignoreDefaults: true });
+              const diskLocale = await readerStore.get(STORE_KEY_LOCALE);
+              if (diskLocale !== locale) {
+                await readerStore.set(STORE_KEY_LOCALE, locale);
+                await readerStore.save();
+              }
+              return;
             }
-          }
-          // RMW: patch dirty keys onto the matching store bag (`settings` vs `reader`).
-          await store.reload({ ignoreDefaults: true });
-          const raw = toRaw(settings) as Record<string, unknown>;
-          const settingsPatch: Record<string, unknown> = {};
-          const readerPatch: Record<string, unknown> = {};
-          let translationTouched = false;
-          for (const key of dirtyKeys) {
-            if (SETTINGS_PERSIST_SKIP.has(key)) continue;
-            if (key === "translation") {
-              const shared = vaultOk
-                ? stripTranslationSecretsForDisk(translationForDisk)
-                : translationForDisk;
-              settingsPatch.translation = stripTranslationSessionPrefs(shared);
-              readerPatch.translation = pickTranslationSessionPrefs(translationForDisk);
-              translationTouched = true;
-              continue;
+            let vaultOk = false;
+            const touchingTranslation = dirtyKeys.includes("translation");
+            if (touchingTranslation) {
+              try {
+                await persistTranslationSecretsToVault(translationForDisk);
+                vaultOk = true;
+              } catch {
+                vaultOk = false;
+              }
             }
-            const value = buildPersistPatchValue(key, raw);
-            if (isReaderPrefsKey(key)) {
-              readerPatch[key] = value;
-              continue;
+            // RMW under cross-process lock (convert patches share this lock).
+            await readerStore.reload({ ignoreDefaults: true });
+            const raw = toRaw(settings) as Record<string, unknown>;
+            const appPatch: Record<string, unknown> = {};
+            const readerPatch: Record<string, unknown> = {};
+            let translationTouched = false;
+            for (const key of dirtyKeys) {
+              if (SETTINGS_PERSIST_SKIP.has(key)) continue;
+              if (key === "translation") {
+                const shared = vaultOk
+                  ? stripTranslationSecretsForDisk(translationForDisk)
+                  : translationForDisk;
+                appPatch.translation = stripTranslationSessionPrefs(shared);
+                readerPatch.translation = pickTranslationSessionPrefs(translationForDisk);
+                translationTouched = true;
+                continue;
+              }
+              const value = buildPersistPatchValue(key, raw);
+              if (key === STORE_KEY_THEME) {
+                await readerStore.set(STORE_KEY_THEME, value);
+                rememberPersistedSetting(key, value);
+                continue;
+              }
+              if (key === STORE_KEY_PASSWORD_BOOK) {
+                await readerStore.set(STORE_KEY_PASSWORD_BOOK, value);
+                rememberPersistedSetting(key, value);
+                continue;
+              }
+              if (isReaderPrefsKey(key) || isReaderSharedKey(key)) {
+                readerPatch[key] = value;
+                continue;
+              }
+              if (isAppPrefKey(key)) {
+                appPatch[key] = value;
+              }
             }
-            if (isAppSettingsKey(key)) {
-              settingsPatch[key] = value;
+            if (Object.keys(appPatch).length) {
+              const disk =
+                ((await readerStore.get(STORE_KEY_APP)) as Record<string, unknown> | null) ?? {};
+              await readerStore.set(
+                STORE_KEY_APP,
+                toAppPrefsBag({ ...disk, ...appPatch }),
+              );
+              for (const key of Object.keys(appPatch)) {
+                if (key === "translation") continue;
+                rememberPersistedSetting(key, appPatch[key]);
+              }
             }
-          }
-          let wroteSharedSettings = false;
-          if (Object.keys(settingsPatch).length) {
-            const disk =
-              ((await store.get(STORE_KEY_SETTINGS)) as Record<string, unknown> | null) ?? {};
-            await store.set(
-              STORE_KEY_SETTINGS,
-              toAppSettingsBag({ ...disk, ...settingsPatch }),
-            );
-            for (const key of Object.keys(settingsPatch)) {
-              if (key === "translation") continue;
-              rememberPersistedSetting(key, settingsPatch[key]);
+            if (Object.keys(readerPatch).length) {
+              const disk =
+                ((await readerStore.get(STORE_KEY_READER)) as Record<string, unknown> | null) ?? {};
+              await readerStore.set(
+                STORE_KEY_READER,
+                toReaderStoreBag({ ...disk, ...readerPatch }, settings.translation),
+              );
+              for (const key of Object.keys(readerPatch)) {
+                if (key === "translation") continue;
+                rememberPersistedSetting(key, readerPatch[key]);
+              }
             }
-            wroteSharedSettings = true;
-          }
-          if (Object.keys(readerPatch).length) {
-            const disk =
-              ((await store.get(STORE_KEY_READER)) as Record<string, unknown> | null) ?? {};
-            await store.set(
-              STORE_KEY_READER,
-              toReaderPrefsBag({ ...disk, ...readerPatch }, settings.translation),
-            );
-            for (const key of Object.keys(readerPatch)) {
-              if (key === "translation") continue;
-              rememberPersistedSetting(key, readerPatch[key]);
+            if (translationTouched) {
+              rememberPersistedSetting(
+                "translation",
+                cloneSettingsPersistValue(toRaw(settings.translation)),
+              );
             }
-          }
-          if (translationTouched) {
-            rememberPersistedSetting(
-              "translation",
-              cloneSettingsPersistValue(toRaw(settings.translation)),
-            );
-          }
-          await store.set("locale", i18n.global.locale.value);
-          // autoSave is debounced; flush so close/restart cannot drop AI vendor/model.
-          await store.save();
-          if (wroteSharedSettings) {
-            void import("./lib/appLog").then(({ broadcastPeerUiSync }) =>
-              broadcastPeerUiSync({ settingsChanged: true }),
-            );
-          }
+            await readerStore.set(STORE_KEY_LOCALE, locale);
+            await readerStore.save();
+          });
           return;
         }
-        await store.set("locale", i18n.global.locale.value);
-        // autoSave is debounced; flush so close/restart cannot drop AI vendor/model.
-        await store.save();
-        return;
-      }
-      writeLocal();
-      persistedSettingsBaseline = captureSettingsPersistBaseline();
-    });
+        // No store (non-Tauri): keep in-memory only.
+        persistedSettingsBaseline = captureSettingsPersistBaseline();
+      }),
+    );
   await settingsPersistChain;
 }
 
@@ -4101,18 +4173,6 @@ function upsertHistoryEntry(disk: HistoryItem[], item: HistoryItem, limit: numbe
   return sortHistoryList(next, limit);
 }
 
-function readLocalHistory(): HistoryItem[] {
-  try {
-    return normalizeHistoryList(JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || "[]"));
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalHistory(items: HistoryItem[]) {
-  localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(items));
-}
-
 /** Reload may fail before the first save creates `history.json` — treat as empty. */
 async function readHistoryEntriesFromStore(): Promise<HistoryItem[]> {
   if (!historyStore) return [];
@@ -4125,10 +4185,7 @@ async function readHistoryEntriesFromStore(): Promise<HistoryItem[]> {
 }
 
 async function writeHistoryEntriesToStore(items: HistoryItem[]) {
-  if (!historyStore) {
-    writeLocalHistory(items);
-    return;
-  }
+  if (!historyStore) return;
   await historyStore.set(STORE_KEY_HISTORY, items);
   await historyStore.save();
 }
@@ -4146,16 +4203,14 @@ async function writeHistoryList(items: HistoryItem[]) {
 async function mutateHistoryOnDisk(mutate: (disk: HistoryItem[]) => HistoryItem[]) {
   historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
     const limit = Math.max(0, settings.historyCount);
-    if (historyStore) {
-      const disk = await readHistoryEntriesFromStore();
-      const next = sortHistoryList(mutate(disk), limit);
-      history.value = next;
-      await writeHistoryEntriesToStore(next);
+    if (!historyStore) {
+      history.value = sortHistoryList(mutate(history.value), limit);
       return;
     }
-    const next = sortHistoryList(mutate(history.value), limit);
+    const disk = await readHistoryEntriesFromStore();
+    const next = sortHistoryList(mutate(disk), limit);
     history.value = next;
-    writeLocalHistory(next);
+    await writeHistoryEntriesToStore(next);
   });
   await historyPersistChain;
 }
@@ -4165,28 +4220,11 @@ async function persistHistoryEntry(item: HistoryItem) {
   await mutateHistoryOnDisk((disk) => upsertHistoryEntry(disk, item, settings.historyCount));
 }
 
-function writeLocal() {
-  const raw = { ...(toRaw(settings) as Record<string, unknown>), cacheDir: "" };
-  localStorage.setItem(
-    "supermanga",
-    JSON.stringify({
-      settings: toAppSettingsBag(raw),
-      reader: toReaderPrefsBag(raw, settings.translation),
-      locale: i18n.global.locale.value,
-      resumeSession,
-    }),
-  );
-}
-
 async function setResumeSession(next: boolean) {
   if (resumeSession === next) return;
   resumeSession = next;
-  if (!ready) return;
-  if (store) {
-    await store.set("resumeSession", next);
-    return;
-  }
-  writeLocal();
+  if (!ready || !store) return;
+  await store.set("resumeSession", next);
 }
 
 async function upsertHistory(opts?: { force?: boolean }) {

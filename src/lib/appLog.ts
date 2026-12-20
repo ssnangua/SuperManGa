@@ -15,7 +15,7 @@ export type LogEntry = {
 export type AppUiSync = {
   theme?: "dark" | "light";
   locale?: string;
-  /** Peer signal: reload shared `settings` (+ locale) from disk; leave `reader` prefs alone. */
+  /** Peer signal: reload shared prefs (+ locale) from disk; leave reader view prefs alone. */
   settingsChanged?: boolean;
 };
 

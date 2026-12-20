@@ -13,14 +13,21 @@ import AppIcon from "./components/AppIcon.vue";
 import PasswordBookDialog from "./components/PasswordBookDialog.vue";
 import AppPasswordInput from "./components/AppPasswordInput.vue";
 import AppSwitch from "./components/AppSwitch.vue";
-import { APP_UI_SYNC_EVENT, type AppUiSync } from "./lib/appLog";
 import { getReaderStorePath } from "./lib/cacheDir";
+import { listenReaderStoreChanged } from "./lib/readerStoreWatch";
 import {
   normalizePasswordBook,
   prependPassword,
   readPasswordBookFromStore,
 } from "./lib/passwordBook";
-import { patchSettingsInStore, STORE_KEY_SETTINGS } from "./lib/settingsStore";
+import {
+  patchReaderStoreKey,
+  STORE_KEY_CONVERT_WINDOW,
+  STORE_KEY_PASSWORD_BOOK,
+  STORE_KEY_THEME,
+} from "./lib/settingsStore";
+import { initWindowState } from "./lib/windowState";
+import { applyDocumentTheme } from "./lib/uiThemeHint";
 import { isLocale } from "./i18n";
 
 const { t, locale } = useI18n();
@@ -112,9 +119,21 @@ let unlistenDrop: UnlistenFn | null = null;
 let queueRunning = false;
 let listBodyObserver: ResizeObserver | null = null;
 let prefsStore: Store | null = null;
-let prefsReady = false;
-let applyingPrefs = false;
+/** True only after a real user edit of convert prefs — never from hydrate. */
+let convertPrefsDirty = false;
 let prefsSaveTimer = 0;
+let stopConvertPrefsWatch: (() => void) | null = null;
+
+function convertPrefsPayload(): ConvertPrefs {
+  return {
+    pdfRasterize: pdfRasterize.value,
+    deleteSource: deleteSource.value,
+    encryptEnabled: encryptEnabled.value,
+    encryptPassword: encryptPassword.value,
+    passwordBookEnabled: passwordBookEnabled.value,
+    alwaysOnTop: alwaysOnTop.value,
+  };
+}
 
 function syncHeadScrollbarPad() {
   const el = listBody.value;
@@ -282,8 +301,7 @@ function statusText(item: QueueItem): string {
 }
 
 function applyTheme(theme: "dark" | "light") {
-  document.documentElement.classList.toggle("theme-light", theme === "light");
-  document.documentElement.style.colorScheme = theme;
+  applyDocumentTheme(theme);
   void getCurrentWindow().setTheme(theme);
 }
 
@@ -311,29 +329,43 @@ function readConvertPrefs(value: unknown): Partial<ConvertPrefs> | null {
 }
 
 async function saveConvertPrefs() {
-  if (!prefsStore) return;
-  const payload: ConvertPrefs = {
-    pdfRasterize: pdfRasterize.value,
-    deleteSource: deleteSource.value,
-    encryptEnabled: encryptEnabled.value,
-    encryptPassword: encryptPassword.value,
-    passwordBookEnabled: passwordBookEnabled.value,
-    alwaysOnTop: alwaysOnTop.value,
-  };
+  if (!convertPrefsDirty) return;
   try {
-    await prefsStore.set(CONVERT_PREFS_KEY, payload);
-    await prefsStore.save();
+    // Only the `convert` key — never rewrite theme/locale/settings owned by the reader.
+    await invoke("patch_reader_store_key", {
+      key: CONVERT_PREFS_KEY,
+      value: convertPrefsPayload(),
+    });
+    convertPrefsDirty = false;
+    if (prefsStore) {
+      try {
+        await prefsStore.reload({ ignoreDefaults: true });
+      } catch {
+        // ignore
+      }
+    }
   } catch {
     // ignore
   }
 }
 
 function scheduleSaveConvertPrefs() {
-  if (!prefsReady) return;
+  convertPrefsDirty = true;
   window.clearTimeout(prefsSaveTimer);
   prefsSaveTimer = window.setTimeout(() => {
     void saveConvertPrefs();
   }, CONVERT_PREFS_SAVE_MS);
+}
+
+/** Bind after hydrate so restore assignments cannot mark dirty / schedule save. */
+function bindConvertPrefsUserWatch() {
+  stopConvertPrefsWatch?.();
+  stopConvertPrefsWatch = watch(
+    [pdfRasterize, deleteSource, encryptEnabled, encryptPassword, passwordBookEnabled, alwaysOnTop],
+    () => {
+      scheduleSaveConvertPrefs();
+    },
+  );
 }
 
 async function hydrateUi() {
@@ -341,11 +373,9 @@ async function hydrateUi() {
     const storePath = await getReaderStorePath();
     const store = await load(storePath, { autoSave: false, defaults: {} });
     prefsStore = store;
-    const settings = (await store.get(STORE_KEY_SETTINGS)) as
-      | { theme?: string }
-      | null;
-    if (settings?.theme === "light" || settings?.theme === "dark") {
-      applyTheme(settings.theme);
+    const savedTheme = await store.get(STORE_KEY_THEME);
+    if (savedTheme === "light" || savedTheme === "dark") {
+      applyTheme(savedTheme);
     }
     const savedLocale = await store.get("locale");
     if (typeof savedLocale === "string" && isLocale(savedLocale)) {
@@ -353,28 +383,22 @@ async function hydrateUi() {
     }
     const prefs = readConvertPrefs(await store.get(CONVERT_PREFS_KEY));
     if (prefs) {
-      applyingPrefs = true;
-      try {
-        if (typeof prefs.pdfRasterize === "boolean") pdfRasterize.value = prefs.pdfRasterize;
-        if (typeof prefs.deleteSource === "boolean") deleteSource.value = prefs.deleteSource;
-        if (typeof prefs.encryptEnabled === "boolean") encryptEnabled.value = prefs.encryptEnabled;
-        if (typeof prefs.encryptPassword === "string") encryptPassword.value = prefs.encryptPassword;
-        if (typeof prefs.passwordBookEnabled === "boolean") {
-          passwordBookEnabled.value = prefs.passwordBookEnabled;
-        }
-        if (typeof prefs.alwaysOnTop === "boolean") {
-          alwaysOnTop.value = prefs.alwaysOnTop;
-        }
-        await nextTick();
-      } finally {
-        applyingPrefs = false;
+      if (typeof prefs.pdfRasterize === "boolean") pdfRasterize.value = prefs.pdfRasterize;
+      if (typeof prefs.deleteSource === "boolean") deleteSource.value = prefs.deleteSource;
+      if (typeof prefs.encryptEnabled === "boolean") encryptEnabled.value = prefs.encryptEnabled;
+      if (typeof prefs.encryptPassword === "string") encryptPassword.value = prefs.encryptPassword;
+      if (typeof prefs.passwordBookEnabled === "boolean") {
+        passwordBookEnabled.value = prefs.passwordBookEnabled;
       }
+      if (typeof prefs.alwaysOnTop === "boolean") {
+        alwaysOnTop.value = prefs.alwaysOnTop;
+      }
+      await nextTick();
     }
+    convertPrefsDirty = false;
     await applyAlwaysOnTop(alwaysOnTop.value);
   } catch {
     // ignore
-  } finally {
-    prefsReady = true;
   }
 }
 
@@ -385,17 +409,17 @@ async function loadPasswordBookForDialog() {
 
 async function savePasswordBookForDialog(book: string[]) {
   if (!prefsStore) return;
-  await patchSettingsInStore(prefsStore, {
-    passwordBook: normalizePasswordBook(book),
-  });
+  await patchReaderStoreKey(prefsStore, STORE_KEY_PASSWORD_BOOK, normalizePasswordBook(book));
 }
 
 async function persistPasswordBookEntry(password: string) {
   if (!prefsStore || password === "") return;
   const current = await readPasswordBookFromStore(prefsStore);
-  await patchSettingsInStore(prefsStore, {
-    passwordBook: prependPassword(current, password),
-  });
+  await patchReaderStoreKey(
+    prefsStore,
+    STORE_KEY_PASSWORD_BOOK,
+    prependPassword(current, password),
+  );
 }
 
 const CONVERT_EXTS = new Set([
@@ -685,42 +709,44 @@ async function pumpQueue() {
 
 onMounted(async () => {
   await hydrateUi();
+  if (prefsStore) {
+    await initWindowState(prefsStore, {
+      key: STORE_KEY_CONVERT_WINDOW,
+      minWidth: 480,
+      minHeight: 320,
+    });
+  }
+  // Watch only after restore — open/close with no edits must not touch disk.
+  bindConvertPrefsUserWatch();
+  watch(alwaysOnTop, (on) => {
+    void applyAlwaysOnTop(on);
+  });
   refreshWindowTitle();
   unlistenProgress = await listen<ConvertProgress>("convert-progress", (event) => {
     applyProgress(event.payload);
     scrollActiveIntoView();
   });
-  unlistenUi = await listen<AppUiSync>(APP_UI_SYNC_EVENT, (event) => {
-    const payload = event.payload;
-    if (payload.settingsChanged) {
-      void (async () => {
-        if (!prefsStore) return;
-        try {
-          await prefsStore.reload({ ignoreDefaults: true });
-          const saved = (await prefsStore.get(STORE_KEY_SETTINGS)) as
-            | { theme?: string }
-            | null;
-          if (saved?.theme === "light" || saved?.theme === "dark") {
-            applyTheme(saved.theme);
-          }
-          const savedLocale = await prefsStore.get("locale");
-          if (typeof savedLocale === "string" && isLocale(savedLocale)) {
-            locale.value = savedLocale;
-          }
-        } catch {
-          // ignore
+  // Config sync: reader.json changed → reload store cache, then apply theme/locale.
+  unlistenUi = await listenReaderStoreChanged(() => {
+    void (async () => {
+      if (!prefsStore) return;
+      try {
+        await prefsStore.reload({ ignoreDefaults: true });
+        const savedTheme = await prefsStore.get(STORE_KEY_THEME);
+        if (savedTheme === "light" || savedTheme === "dark") {
+          applyTheme(savedTheme);
         }
-      })();
-      return;
-    }
-    if (payload.theme === "light" || payload.theme === "dark") {
-      applyTheme(payload.theme);
-    }
-    if (payload.locale && isLocale(payload.locale)) {
-      locale.value = payload.locale;
-    }
+        const savedLocale = await prefsStore.get("locale");
+        if (typeof savedLocale === "string" && isLocale(savedLocale)) {
+          locale.value = savedLocale;
+        }
+      } catch {
+        // ignore
+      }
+    })();
   });
-  unlistenDrop = await getCurrentWindow().onDragDropEvent((event) => {
+  const win = getCurrentWindow();
+  unlistenDrop = await win.onDragDropEvent((event) => {
     if (event.payload.type === "enter" || event.payload.type === "over") {
       dropActive.value = true;
       return;
@@ -734,6 +760,35 @@ onMounted(async () => {
       enqueuePaths(event.payload.paths ?? []);
     }
   });
+  let closeFlushed = false;
+  void win.onCloseRequested(async (event) => {
+    if (closeFlushed) return;
+    window.clearTimeout(prefsSaveTimer);
+    // Reload before exit so plugin-store Exit save cannot write a stale theme cache.
+    if (prefsStore) {
+      try {
+        await prefsStore.reload({ ignoreDefaults: true });
+      } catch {
+        // ignore
+      }
+    }
+    if (!convertPrefsDirty) {
+      closeFlushed = true;
+      return;
+    }
+    event.preventDefault();
+    try {
+      await saveConvertPrefs();
+    } catch {
+      // ignore
+    }
+    closeFlushed = true;
+    try {
+      await win.close();
+    } catch {
+      // Already gone.
+    }
+  });
 });
 
 watch(locale, () => {
@@ -742,7 +797,7 @@ watch(locale, () => {
 
 watch(encryptEnabled, (enabled, wasEnabled) => {
   // Only when the user flips off → on; skip restore / window open.
-  if (enabled && wasEnabled === false && !applyingPrefs && prefsReady) {
+  if (enabled && wasEnabled === false) {
     void nextTick(() => {
       encryptInput.value?.focus();
       encryptInput.value?.select();
@@ -753,18 +808,6 @@ watch(encryptEnabled, (enabled, wasEnabled) => {
 
 watch(settingsOpen, (open) => {
   bindSettingsBodyObserver(open);
-});
-
-watch(
-  [pdfRasterize, deleteSource, encryptEnabled, encryptPassword, passwordBookEnabled, alwaysOnTop],
-  () => {
-    scheduleSaveConvertPrefs();
-  },
-);
-
-watch(alwaysOnTop, (on) => {
-  if (applyingPrefs) return;
-  void applyAlwaysOnTop(on);
 });
 
 watch(listBody, (el) => {
@@ -780,7 +823,8 @@ watch(
 
 onBeforeUnmount(() => {
   window.clearTimeout(prefsSaveTimer);
-  if (prefsReady) void saveConvertPrefs();
+  stopConvertPrefsWatch?.();
+  stopConvertPrefsWatch = null;
   listBodyObserver?.disconnect();
   listBodyObserver = null;
   settingsBodyObserver?.disconnect();

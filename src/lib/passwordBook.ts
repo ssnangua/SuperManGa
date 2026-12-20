@@ -2,7 +2,7 @@
 
 import type { Store } from "@tauri-apps/plugin-store";
 
-import { readSettingsFromStore } from "./settingsStore";
+import { readPasswordBookFromDisk } from "./settingsStore";
 
 export function normalizePasswordBook(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -45,8 +45,7 @@ export function removePasswordValue(book: string[], password: string): string[] 
   return book.filter((entry) => entry !== password);
 }
 
-/** Reload store and read shared `settings.passwordBook` from disk. */
+/** Reload store and read the shared top-level `passwordBook` from disk. */
 export async function readPasswordBookFromStore(store: Store): Promise<string[]> {
-  const saved = await readSettingsFromStore(store);
-  return normalizePasswordBook(saved.passwordBook);
+  return normalizePasswordBook(await readPasswordBookFromDisk(store));
 }

@@ -100,7 +100,7 @@ export async function listImageAssets(): Promise<ImageAssetInfo[]> {
     return IMAGE_ASSET_CATALOG.map((item) => ({
       id: item.id,
       kind: item.kind,
-      installed: localStorage.getItem(`asset:${item.id}`) === "1",
+      installed: false,
       outdated: false,
       bytes: item.approxBytes,
       path: null,
@@ -125,8 +125,7 @@ export async function installImageAsset(
   if (!item) throw new Error("unknown asset");
   return runAssetDownload("model", id, async () => {
     if (!inTauri()) {
-      localStorage.setItem(`asset:${id}`, "1");
-      return;
+      throw new Error("install requires desktop app");
     }
     await invoke("install_image_asset", {
       id: item.id,

@@ -20,6 +20,7 @@ mod tool_process;
 mod translation;
 mod ui_bus;
 mod update;
+mod store_watch;
 mod window_state;
 
 #[cfg(windows)]
@@ -31,6 +32,7 @@ mod macos_dock_menu;
 #[cfg(windows)]
 mod windows_jumplist;
 
+use tauri::webview::PageLoadEvent;
 use tauri::Manager;
 
 use state::AppState;
@@ -61,6 +63,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .manage(AppState::new())
+        // Heal document theme from reader.json after HTML parses, then show.
+        .on_page_load(|webview, payload| {
+            if webview.label() != "main" {
+                return;
+            }
+            if !matches!(payload.event(), PageLoadEvent::Finished) {
+                return;
+            }
+            window_state::reveal_main_window(webview.app_handle());
+        })
         .register_asynchronous_uri_scheme_protocol("comic", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || {
@@ -86,6 +98,7 @@ pub fn run() {
             if let Some((spec, req)) = tool_host {
                 // Tool hosts are not reader instances — never claim primary or restore main.
                 app_log::init(app.handle());
+                store_watch::start(app.handle().clone());
                 tool_process::create_host_window(app.handle(), &spec, &req)?;
                 if let Some(main) = app.get_webview_window("main") {
                     let _ = main.close();
@@ -96,12 +109,20 @@ pub fn run() {
             // First live reader process only — secondary launches skip auto-resume.
             let _ = instance::claim_primary_instance();
             app_log::init(app.handle());
+            store_watch::start(app.handle().clone());
             ui_bus::start_listener(app.handle().clone());
             if let Some(path) = open::take_launch_args() {
                 *state::lock(&app.state::<AppState>().pending_open) = Some(path);
             }
-            // Restore size/position while still hidden, then show (see tauri.conf visible:false).
+            // Restore size/position/theme while still hidden (see tauri.conf visible:false).
+            // Actual show happens in on_page_load → reveal_main_window.
             window_state::restore_and_show(app.handle());
+            // Fallback if Finished already fired before the hook ran, or never fires.
+            let reveal_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2_500));
+                window_state::reveal_main_window(&reveal_handle);
+            });
             // Taskbar / Dock “Open New Window” quick actions.
             #[cfg(target_os = "macos")]
             macos_dock_menu::install();
@@ -114,6 +135,9 @@ pub fn run() {
             app_cache::get_default_data_dir,
             app_cache::get_reader_store_path,
             app_cache::get_history_store_path,
+            app_cache::patch_reader_store_key,
+            app_cache::lock_reader_json,
+            app_cache::unlock_reader_json,
             app_cache::set_cache_dir,
             app_cache::migrate_cache_dir,
             app_cache::comic_cache_status,

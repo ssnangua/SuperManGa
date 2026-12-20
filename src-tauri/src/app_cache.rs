@@ -6,7 +6,7 @@
 //! Debug builds always use OS app data.
 //!
 //! Layout under the root:
-//! - `reader.json`    settings / reader / convert / window (plugin-store)
+//! - `reader.json`    theme / locale / passwordBook / app / reader / convert / *Window
 //! - `history.json`   recent-open list (plugin-store; high churn)
 //! - `comic-cache/`   archive extract / PDF render pages
 //! - `cover-cache/`   book directory cover peeks
@@ -23,9 +23,12 @@
 //! - `secrets/`       translation API key file fallback (app-bound, not user library data)
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as JsonValue};
 use tauri::{AppHandle, Manager};
 
 pub const DATA_DIR_NAME: &str = "SuperManGaData";
@@ -57,7 +60,7 @@ const ALL_SUBDIRS: &[&str] = &[
 ];
 
 const CONFIG_NAMES: &[&str] = &[STORE_FILE, HISTORY_STORE_FILE];
-const LOCATOR_NAME: &str = "data-root.json";
+pub const LOCATOR_FILE: &str = "data-root.json";
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,7 +77,7 @@ fn os_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 fn locator_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = os_app_data_dir(app)?;
     fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
-    Ok(dir.join(LOCATOR_NAME))
+    Ok(dir.join(LOCATOR_FILE))
 }
 
 fn load_state(app: &AppHandle) -> DataRootState {
@@ -477,6 +480,226 @@ pub fn get_default_data_dir(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn get_reader_store_path(app: AppHandle) -> Result<String, String> {
     Ok(reader_store_path(&app)?.to_string_lossy().into_owned())
+}
+
+fn read_reader_json_object(path: &Path) -> Result<Map<String, JsonValue>, String> {
+    if !path.is_file() {
+        return Ok(Map::new());
+    }
+    let bytes = fs::read(path).map_err(|err| err.to_string())?;
+    if bytes.is_empty() {
+        return Ok(Map::new());
+    }
+    let value: JsonValue = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+    match value {
+        JsonValue::Object(map) => Ok(map),
+        _ => Err("reader.json root must be an object".into()),
+    }
+}
+
+fn atomic_write_reader_json(path: &Path, root: &Map<String, JsonValue>) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    let body = serde_json::to_vec_pretty(root).map_err(|err| err.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    {
+        let mut file = fs::File::create(&tmp).map_err(|err| err.to_string())?;
+        file.write_all(&body).map_err(|err| err.to_string())?;
+        file.sync_all().ok();
+    }
+    fs::rename(&tmp, path).map_err(|err| err.to_string())
+}
+
+/// Cross-process mutex for every `reader.json` RMW (plugin-store save + Rust patches).
+fn with_reader_json_lock<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows::Win32::System::Threading::{
+            CreateMutexW, ReleaseMutex, WaitForSingleObject, INFINITE,
+        };
+
+        static HOLD: OnceLock<Mutex<()>> = OnceLock::new();
+        let _intra = HOLD
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .map_err(|_| "reader.json lock poisoned".to_string())?;
+
+        let name = "Local\\SuperManGa.ReaderJson";
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe { CreateMutexW(None, false, PCWSTR(wide.as_ptr())) }
+            .map_err(|err| err.to_string())?;
+        let wait = unsafe { WaitForSingleObject(handle, INFINITE) };
+        if wait != WAIT_OBJECT_0 {
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            return Err("reader.json lock wait failed".into());
+        }
+        let result = f();
+        unsafe {
+            let _ = ReleaseMutex(handle);
+            let _ = CloseHandle(handle);
+        }
+        return result;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        static HOLD: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
+        let mut guard = HOLD
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| "reader.json lock poisoned".to_string())?;
+        if guard.is_none() {
+            let path = ipc_subdir("locks").join("reader-json.lock");
+            let file = fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+                .map_err(|err| err.to_string())?;
+            *guard = Some(file);
+        }
+        let file = guard.as_ref().ok_or("reader.json lock missing")?;
+        let fd = file.as_raw_fd();
+        let locked = unsafe { libc::flock(fd, libc::LOCK_EX) } == 0;
+        if !locked {
+            return Err("reader.json flock failed".into());
+        }
+        let result = f();
+        unsafe {
+            let _ = libc::flock(fd, libc::LOCK_UN);
+        }
+        return result;
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        f()
+    }
+}
+
+/// Acquire the cross-process `reader.json` lock (pair with [`unlock_reader_json`]).
+#[tauri::command]
+pub fn lock_reader_json() -> Result<(), String> {
+    READER_JSON_GUARD.with(|cell| {
+        if cell.borrow().is_some() {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        {
+            use windows::core::PCWSTR;
+            use windows::Win32::Foundation::WAIT_OBJECT_0;
+            use windows::Win32::System::Threading::{
+                CreateMutexW, WaitForSingleObject, INFINITE,
+            };
+            let name = "Local\\SuperManGa.ReaderJson";
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let handle = unsafe { CreateMutexW(None, false, PCWSTR(wide.as_ptr())) }
+                .map_err(|err| err.to_string())?;
+            let wait = unsafe { WaitForSingleObject(handle, INFINITE) };
+            if wait != WAIT_OBJECT_0 {
+                unsafe {
+                    let _ = windows::Win32::Foundation::CloseHandle(handle);
+                }
+                return Err("reader.json lock wait failed".into());
+            }
+            *cell.borrow_mut() = Some(ReaderJsonGuard::Windows(handle));
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            let path = ipc_subdir("locks").join("reader-json.lock");
+            let file = fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&path)
+                .map_err(|err| err.to_string())?;
+            let fd = file.as_raw_fd();
+            if unsafe { libc::flock(fd, libc::LOCK_EX) } != 0 {
+                return Err("reader.json flock failed".into());
+            }
+            *cell.borrow_mut() = Some(ReaderJsonGuard::Unix(file));
+            return Ok(());
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            *cell.borrow_mut() = Some(ReaderJsonGuard::Noop);
+            Ok(())
+        }
+    })
+}
+
+/// Release the lock from [`lock_reader_json`].
+#[tauri::command]
+pub fn unlock_reader_json() -> Result<(), String> {
+    READER_JSON_GUARD.with(|cell| {
+        if let Some(guard) = cell.borrow_mut().take() {
+            guard.release();
+        }
+        Ok(())
+    })
+}
+
+enum ReaderJsonGuard {
+    #[cfg(windows)]
+    Windows(windows::Win32::Foundation::HANDLE),
+    #[cfg(unix)]
+    Unix(std::fs::File),
+    #[cfg(not(any(windows, unix)))]
+    Noop,
+}
+
+impl ReaderJsonGuard {
+    fn release(self) {
+        match self {
+            #[cfg(windows)]
+            Self::Windows(handle) => unsafe {
+                let _ = windows::Win32::System::Threading::ReleaseMutex(handle);
+                let _ = windows::Win32::Foundation::CloseHandle(handle);
+            },
+            #[cfg(unix)]
+            Self::Unix(file) => {
+                use std::os::fd::AsRawFd;
+                unsafe {
+                    let _ = libc::flock(file.as_raw_fd(), libc::LOCK_UN);
+                }
+            }
+            #[cfg(not(any(windows, unix)))]
+            Self::Noop => {}
+        }
+    }
+}
+
+thread_local! {
+    static READER_JSON_GUARD: std::cell::RefCell<Option<ReaderJsonGuard>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Replace one top-level key in `reader.json` without rewriting peer keys from a stale cache.
+/// Tool processes (convert) must use this instead of plugin-store `save()`.
+#[tauri::command]
+pub fn patch_reader_store_key(
+    app: AppHandle,
+    key: String,
+    value: JsonValue,
+) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("store key is empty".into());
+    }
+    with_reader_json_lock(|| {
+        let path = reader_store_path(&app)?;
+        let mut root = read_reader_json_object(&path)?;
+        root.insert(key.to_string(), value.clone());
+        atomic_write_reader_json(&path, &root)
+    })
 }
 
 #[tauri::command]

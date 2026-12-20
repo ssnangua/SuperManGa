@@ -74,12 +74,19 @@ withDefaults(
 }
 
 .app-menu.history-menu .history-list {
-  flex: 1 1 auto;
+  flex: none;
   min-width: 0;
   min-height: 0;
-  padding: 4px 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  padding: 0;
+  overflow: hidden;
+}
+
+.app-menu.history-menu .history-virtual {
+  height: 100%;
+}
+
+.app-menu.history-menu .history-list button {
+  height: 100%;
 }
 
 .app-menu.history-menu .history-foot {

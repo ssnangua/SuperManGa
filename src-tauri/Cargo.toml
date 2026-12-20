@@ -44,6 +44,9 @@ lopdf = { version = "0.47", default-features = false }
 # Image clipboard (macOS/Linux WebView ClipboardItem is unreliable).
 arboard = { version = "3", features = ["wayland-data-control"] }
 trash = "5"
+# OS file watch (inotify / FSEvents / ReadDirectoryChangesW) for reader.json sync.
+notify = "9"
+notify-debouncer-full = "0.8"
 
 [profile.release]
 codegen-units = 1

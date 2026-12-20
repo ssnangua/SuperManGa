@@ -3,20 +3,21 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { load } from "@tauri-apps/plugin-store";
+import { load, type Store } from "@tauri-apps/plugin-store";
 import { getReaderStorePath } from "./lib/cacheDir";
-import { STORE_KEY_SETTINGS } from "./lib/settingsStore";
+import { listenReaderStoreChanged } from "./lib/readerStoreWatch";
+import { STORE_KEY_LOG_WINDOW, STORE_KEY_THEME } from "./lib/settingsStore";
+import { initWindowState } from "./lib/windowState";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import {
-  APP_UI_SYNC_EVENT,
   clearLogs,
   fetchLogHistory,
-  type AppUiSync,
   type LogEntry,
 } from "./lib/appLog";
 import { isLocale } from "./i18n";
+import { applyDocumentTheme } from "./lib/uiThemeHint";
 import AppButton from "./components/AppButton.vue";
 
 const { t, locale } = useI18n();
@@ -82,6 +83,7 @@ let resizeObserver: ResizeObserver | null = null;
 let progressOpen = false;
 let follow = true;
 let uiTheme: TermTheme = "dark";
+let prefsStore: Store | null = null;
 
 function applyXtermTheme(theme: TermTheme) {
   if (!term) return;
@@ -176,8 +178,7 @@ async function onClear() {
 
 async function applyTheme(theme: TermTheme) {
   uiTheme = theme;
-  document.documentElement.style.colorScheme = theme;
-  document.documentElement.classList.toggle("theme-light", theme === "light");
+  applyDocumentTheme(theme);
   applyXtermTheme(theme);
   try {
     await getCurrentWindow().setTheme(theme);
@@ -196,19 +197,29 @@ async function applyLocale(next: string) {
   }
 }
 
-async function hydrateFromStore() {
+async function applyStoreUi() {
+  if (!prefsStore) return;
   let theme: "dark" | "light" = "dark";
   try {
-    const storePath = await getReaderStorePath();
-    const store = await load(storePath, { autoSave: false, defaults: {} });
-    const savedLocale = await store.get<string>("locale");
-    if (isLocale(savedLocale)) locale.value = savedLocale;
-    const savedSettings = await store.get<{ theme?: string }>(STORE_KEY_SETTINGS);
-    if (savedSettings?.theme === "light") theme = "light";
+    await prefsStore.reload({ ignoreDefaults: true });
+    const savedLocale = await prefsStore.get<string>("locale");
+    if (isLocale(savedLocale)) await applyLocale(savedLocale);
+    const savedTheme = await prefsStore.get<string>(STORE_KEY_THEME);
+    if (savedTheme === "light") theme = "light";
   } catch {
-    // Keep system locale / dark chrome fallback.
+    // Keep current chrome if reload fails.
   }
   await applyTheme(theme);
+}
+
+async function hydrateFromStore() {
+  try {
+    const storePath = await getReaderStorePath();
+    prefsStore = await load(storePath, { autoSave: false, defaults: {} });
+    await applyStoreUi();
+  } catch {
+    await applyTheme("dark");
+  }
   try {
     await getCurrentWindow().setTitle(t("logs"));
   } catch {
@@ -218,6 +229,13 @@ async function hydrateFromStore() {
 
 onMounted(async () => {
   await hydrateFromStore();
+  if (prefsStore) {
+    await initWindowState(prefsStore, {
+      key: STORE_KEY_LOG_WINDOW,
+      minWidth: 480,
+      minHeight: 280,
+    });
+  }
   await nextTick();
   if (!host.value) return;
 
@@ -269,14 +287,8 @@ onMounted(async () => {
   unlistenProgress = await listen<InferProgress>("neural-infer-progress", (event) => {
     writeProgress(event.payload);
   });
-  unlistenUi = await listen<AppUiSync>(APP_UI_SYNC_EVENT, (event) => {
-    const payload = event.payload ?? {};
-    if (payload.theme === "dark" || payload.theme === "light") {
-      void applyTheme(payload.theme);
-    }
-    if (typeof payload.locale === "string") {
-      void applyLocale(payload.locale);
-    }
+  unlistenUi = await listenReaderStoreChanged(() => {
+    void applyStoreUi();
   });
 
   resizeObserver = new ResizeObserver(() => {

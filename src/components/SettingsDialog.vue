@@ -495,7 +495,6 @@ async function applyAssociations() {
                   v-model.number="settings.historyCount"
                   type="number"
                   min="0"
-                  max="99"
                  />
               </div>
               <p class="settings-hint">{{ t("historyCountHint") }}</p>
