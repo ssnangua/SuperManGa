@@ -3448,6 +3448,11 @@ export async function revealCurrent() {
   await revealItemInDir(comic.value.path);
 }
 
+export async function revealHistory(path: string) {
+  if (!path || !inTauri()) return;
+  await revealItemInDir(path);
+}
+
 export async function closeComic() {
   if (!comic.value) {
     magnifierOn.value = false;

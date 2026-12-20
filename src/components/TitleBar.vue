@@ -75,6 +75,7 @@ import {
   pageIndex,
   refreshTranslationPrereqs,
   revealCurrent,
+  revealHistory,
   retranslateCurrentPage,
   saveImage,
   setLocale,
@@ -421,12 +422,42 @@ const historyListHeightPx = computed(() => {
   return Math.min(n * HISTORY_ROW_STRIDE + HISTORY_LIST_PAD_Y, historyListMaxHeight.value);
 });
 
-const historyMenuWidthPx = computed(() => {
-  let maxChars = 10;
-  for (const item of history.value) {
-    maxChars = Math.max(maxChars, fileName(item).length);
+/** Menu row: 12px pad + 14px icon + 6px gap + 12px pad. */
+const HISTORY_ROW_CHROME_PX = 44;
+/** `.app-menu` left/right border under border-box. */
+const HISTORY_MENU_BORDER_PX = 2;
+const HISTORY_MENU_MIN_PX = 100;
+
+let historyMeasureEl: HTMLSpanElement | null = null;
+
+function measureHistoryText(text: string) {
+  if (typeof document === "undefined") return text.length * 8;
+  if (!historyMeasureEl) {
+    historyMeasureEl = document.createElement("span");
+    historyMeasureEl.setAttribute("aria-hidden", "true");
+    historyMeasureEl.style.cssText =
+      "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font-size:13px;line-height:18px;pointer-events:none;";
+    document.body.appendChild(historyMeasureEl);
   }
-  return Math.min(420, Math.max(200, maxChars * 8 + 56));
+  historyMeasureEl.style.fontFamily = getComputedStyle(document.body).fontFamily;
+  historyMeasureEl.textContent = text;
+  return historyMeasureEl.offsetWidth;
+}
+
+const historyMenuWidthPx = computed(() => {
+  let textW = 0;
+  if (history.value.length === 0) {
+    textW = measureHistoryText(t("historyEmpty"));
+    return Math.max(HISTORY_MENU_MIN_PX, Math.ceil(textW + 24 + HISTORY_MENU_BORDER_PX));
+  }
+  for (const item of history.value) {
+    textW = Math.max(textW, measureHistoryText(fileName(item)));
+  }
+  const rowsW = textW + HISTORY_ROW_CHROME_PX + HISTORY_MENU_BORDER_PX;
+  const clearW = measureHistoryText(t("clearHistory")) + 24 + HISTORY_MENU_BORDER_PX;
+  const listH = history.value.length * HISTORY_ROW_STRIDE + HISTORY_LIST_PAD_Y;
+  const scrollW = listH > historyListMaxHeight.value ? 15 : 0;
+  return Math.max(HISTORY_MENU_MIN_PX, Math.ceil(Math.max(rowsW, clearW) + scrollW));
 });
 
 function historyItemKey(index: number): string {
@@ -599,6 +630,11 @@ async function removeHistoryItem(path: string) {
   await removeHistory(path);
 }
 
+async function revealHistoryItem(path: string) {
+  closeMenus();
+  await revealHistory(path);
+}
+
 function openSettings() {
   closeMenus();
   openSettingsDialog();
@@ -719,6 +755,8 @@ onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onPointerDown);
   window.removeEventListener("resize", clampMenus);
   window.removeEventListener("blur", closeMenus);
+  historyMeasureEl?.remove();
+  historyMeasureEl = null;
 });
 </script>
 
@@ -776,6 +814,15 @@ onBeforeUnmount(() => {
                             class="label"
                             :title="history[index]!.path"
                           >{{ fileName(history[index]!) }}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="history-reveal"
+                          :title="t('showInExplorer')"
+                          :aria-label="t('showInExplorer')"
+                          @click.stop="revealHistoryItem(history[index]!.path)"
+                        >
+                          <AppIcon name="folderOpen" size="sm" />
                         </button>
                         <button
                           type="button"
@@ -1480,6 +1527,7 @@ onBeforeUnmount(() => {
 }
 
 .history-row .history-open,
+.history-row .history-reveal,
 .history-row .history-remove {
   height: 100%;
 }
@@ -1490,6 +1538,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.history-row .history-reveal,
 .history-row .history-remove {
   display: none;
   flex: none;
@@ -1502,11 +1551,15 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
+.history-row:hover .history-reveal,
 .history-row:hover .history-remove,
+.history-row:focus-within .history-reveal,
 .history-row:focus-within .history-remove {
   display: inline-flex;
 }
 
+.history-row .history-reveal:hover:not(:disabled),
+.history-row .history-reveal:focus-visible,
 .history-row .history-remove:hover:not(:disabled),
 .history-row .history-remove:focus-visible {
   color: var(--accent);

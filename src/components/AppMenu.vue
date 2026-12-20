@@ -94,6 +94,7 @@ withDefaults(
   width: auto;
 }
 
+.app-menu.history-menu .history-row .history-reveal,
 .app-menu.history-menu .history-row .history-remove {
   width: auto;
   padding: 0 4px;
