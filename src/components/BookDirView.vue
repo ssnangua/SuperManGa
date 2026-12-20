@@ -5,23 +5,30 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   BOOK_DIR_COVER_READY,
+  beginBookCoverPick,
   breadcrumbCrumbs,
   coverAssetUrl,
   coverKeyBase,
+  endBookCoverPick,
   fetchFileTypeIcon,
+  listBookCoverPages,
   listBookDir,
   pathsEqual,
   pathExtension,
   peekBookCover,
+  setBookCoverPage,
   typeIconAssetUrl,
   typeIconEpoch,
   type BookDirEntry,
+  type CoverPage,
   type CoverPeek,
 } from "../lib/bookDir";
 import {
   bookDirPath,
   bookDirHasCurrent,
   bookDirLocateRequest,
+  bookDirCoverPickActive,
+  bookDirCoverPickExitRequest,
   bookDirOpen,
   chromeOverlay,
   chromeTop,
@@ -31,11 +38,13 @@ import {
   pathParent,
   setBookDirPath,
   settings,
+  thumbSizeScrubbing,
 } from "../reader";
 import { notifyError } from "../lib/appToast";
 import AppButton from "./AppButton.vue";
 import AppIcon from "./AppIcon.vue";
 import AppMenu from "./AppMenu.vue";
+import AppPageThumbGrid from "./AppPageThumbGrid.vue";
 import AppVirtualGrid from "./AppVirtualGrid.vue";
 
 const { t, locale } = useI18n();
@@ -88,6 +97,17 @@ const ctx = ref<{
   y: number;
   entry: BookDirEntry;
 } | null>(null);
+
+type CoverPickState = {
+  path: string;
+  name: string;
+  pages: CoverPage[];
+};
+const coverPick = ref<CoverPickState | null>(null);
+const pickGridRef = ref<InstanceType<typeof AppPageThumbGrid> | null>(null);
+let coverPickEpoch = 0;
+/** Bumps per comic so a slower cover encode cannot replace a newer pick. */
+const coverWriteGen: Record<string, number> = {};
 const ctxMenuRef = ref<InstanceType<typeof AppMenu> | null>(null);
 const CTX_PAD = 8;
 
@@ -109,11 +129,16 @@ const rowStride = computed(() =>
   estimateRowStride(thumbSize.value, settings.bookDirThumbShowName),
 );
 
-const canGoUp = computed(() => pathParent(bookDirPath.value) != null);
-const canGoBack = computed(() => navIndex.value > 0);
+const canGoUp = computed(() => !!coverPick.value || pathParent(bookDirPath.value) != null);
+const canGoBack = computed(() => !!coverPick.value || navIndex.value > 0);
 const canGoForward = computed(() => navIndex.value >= 0 && navIndex.value < navStack.value.length - 1);
 
-const crumbs = computed(() => breadcrumbCrumbs(bookDirPath.value));
+const crumbs = computed(() => {
+  const list = breadcrumbCrumbs(bookDirPath.value);
+  const pick = coverPick.value;
+  if (!pick) return list;
+  return [...list, { label: pick.name, path: pick.path }];
+});
 /** First visible crumb index; ancestors before this are collapsed behind “…”. */
 const crumbStart = ref(0);
 const crumbPathRef = ref<HTMLElement | null>(null);
@@ -144,6 +169,21 @@ function isCoverPending(path: string): boolean {
   return !state || state === "idle" || state === "loading";
 }
 
+/** Listing already peeked a cover; reuse that instead of re-reading the book. */
+function entryHasCover(path: string): boolean {
+  return coverState[path] === "ready" && !!coverUrl[path];
+}
+
+function coverPickSrc(index: number): string {
+  const page = coverPick.value?.pages[index];
+  if (!page) return "";
+  return coverAssetUrl(`covers/pick/${page.index}`, coverPickEpoch);
+}
+
+function coverPickName(index: number): string {
+  return coverPick.value?.pages[index]?.name ?? "";
+}
+
 function measureColumns() {
   const el = gridRef.value?.scrollEl ?? null;
   if (!el) return;
@@ -151,7 +191,10 @@ function measureColumns() {
   const pad =
     (Number.parseFloat(styles.paddingLeft) || 0)
     + (Number.parseFloat(styles.paddingRight) || 0);
-  const available = Math.max(0, el.clientWidth - pad);
+  // Use the pre-scrollbar width so a long cover-picker list cannot lock the
+  // directory listing into fewer columns after returning.
+  const gutter = Math.max(0, el.offsetWidth - el.clientWidth);
+  const available = Math.max(0, el.clientWidth - pad + gutter);
   const size = thumbSize.value;
   const cols = Math.max(1, Math.floor((available + THUMB_GAP_X) / (size + THUMB_GAP_X)));
   columns.value = cols;
@@ -286,7 +329,34 @@ async function applyListScrollIntent(intent: ListScrollIntent) {
   await locateCurrent();
 }
 
+function coverPasswords(): string[] {
+  return settings.passwordBookEnabled && settings.passwordBook.length
+    ? [...settings.passwordBook]
+    : [];
+}
+
+function finishCoverPickSession() {
+  if (!inTauri()) return;
+  void endBookCoverPick().catch(() => {});
+}
+
+function exitCoverPick(restoreList = true) {
+  if (!coverPick.value && !bookDirCoverPickActive.value) return;
+  coverPickEpoch += 1;
+  coverPick.value = null;
+  bookDirCoverPickActive.value = false;
+  finishCoverPickSession();
+  if (!restoreList) return;
+  selectedPath.value = "";
+  afterLayout(() => {
+    measureColumns();
+    void applyListScrollIntent({ type: "comic" });
+    scheduleCoverLoad();
+  });
+}
+
 async function refreshList() {
+  exitCoverPick(false);
   const dir = bookDirPath.value;
   if (!dir) {
     entries.value = [];
@@ -343,6 +413,10 @@ function pushNav(dir: string) {
 }
 
 function goBack() {
+  if (coverPick.value) {
+    exitCoverPick();
+    return;
+  }
   if (!canGoBack.value) return;
   navFromHistory = true;
   navIndex.value -= 1;
@@ -355,6 +429,7 @@ function goBack() {
 }
 
 function goForward() {
+  if (coverPick.value) exitCoverPick();
   if (!canGoForward.value) return;
   navFromHistory = true;
   navIndex.value += 1;
@@ -367,11 +442,23 @@ function goForward() {
 }
 
 function goUp() {
+  if (coverPick.value) {
+    exitCoverPick();
+    return;
+  }
   const parent = pathParent(bookDirPath.value);
   if (parent) pushNav(parent);
 }
 
 function goCrumb(path: string) {
+  if (coverPick.value) {
+    if (pathsEqual(path, coverPick.value.path)) return;
+    if (pathsEqual(path, bookDirPath.value)) {
+      exitCoverPick();
+      return;
+    }
+    exitCoverPick(false);
+  }
   pushNav(path);
 }
 
@@ -448,6 +535,21 @@ function onTileClick(index: number) {
   selectedPath.value = entry.path;
 }
 
+/** Click empty list chrome (padding, gaps, leftover row space) to clear Explorer-style selection. */
+function onGridClick(event: MouseEvent) {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest(".thumb")) return;
+  const host = gridRef.value?.scrollEl;
+  if (host) {
+    const rect = host.getBoundingClientRect();
+    if (event.clientX >= rect.left + host.clientWidth) return;
+    if (event.clientY >= rect.top + host.clientHeight) return;
+  }
+  closeCtx();
+  selectedPath.value = "";
+}
+
 function onTileDblClick(index: number) {
   closeCtx();
   const entry = entryAt(index);
@@ -466,6 +568,7 @@ async function openAndClose(path: string) {
 }
 
 function onContextMenu(event: MouseEvent, index: number) {
+  if (coverPick.value) return;
   const entry = entryAt(index);
   if (!entry) return;
   event.preventDefault();
@@ -473,6 +576,116 @@ function onContextMenu(event: MouseEvent, index: number) {
   selectedPath.value = entry.path;
   ctx.value = { x: event.clientX, y: event.clientY, entry };
   void nextTick(() => clampCtxMenu());
+}
+
+async function ctxPickCover() {
+  const entry = ctx.value?.entry;
+  const allowed = !!entry && entryHasCover(entry.path);
+  closeCtx();
+  if (!entry || !allowed) return;
+  if (!inTauri()) {
+    notifyError(t("desktopOnly"));
+    return;
+  }
+  try {
+    const pages = await listBookCoverPages({
+      path: entry.path,
+      passwords: coverPasswords(),
+      locale: String(locale.value),
+      pdfRasterize: settings.pdfRasterize,
+      readSubfolder: settings.readSubfolder,
+    });
+    if (!pages.length) return;
+    await beginBookCoverPick({
+      path: entry.path,
+      passwords: coverPasswords(),
+      locale: String(locale.value),
+      pdfRasterize: settings.pdfRasterize,
+      readSubfolder: settings.readSubfolder,
+    });
+    coverPickEpoch += 1;
+    coverPick.value = { path: entry.path, name: entry.name, pages };
+    bookDirCoverPickActive.value = true;
+    selectedPath.value = "";
+  } catch (error) {
+    notifyError(String(error));
+  }
+}
+
+function applyChosenCover(path: string, peeked: CoverPeek) {
+  const nextKey = peeked.key?.trim();
+  if (!nextKey) return;
+  // Same `{key}.webp` is overwritten in place; bust so the tile does not keep
+  // the previously decoded cover.
+  const url = coverAssetUrl(nextKey, Date.now());
+  if (coverState[path] === "ready" && coverUrl[path]) {
+    coverOverlayKey[path] = nextKey;
+    coverOverlayUrl[path] = url;
+    coverOverlayReady[path] = false;
+    return;
+  }
+  coverKey[path] = nextKey;
+  coverUrl[path] = url;
+  delete coverOverlayUrl[path];
+  delete coverOverlayKey[path];
+  delete coverOverlayReady[path];
+  coverState[path] = "ready";
+}
+
+function applyCoverPick(index: number) {
+  const pick = coverPick.value;
+  if (!pick) return;
+  const page = pick.pages[index];
+  if (!page) return;
+  const restorePath = pick.path;
+  const pageIndex = page.index;
+  const passwords = coverPasswords();
+  const localeValue = String(locale.value);
+  const pdfRasterize = settings.pdfRasterize;
+  const readSubfolder = settings.readSubfolder;
+  const gen = (coverWriteGen[restorePath] ?? 0) + 1;
+  coverWriteGen[restorePath] = gen;
+  const prevKey = coverKey[restorePath];
+  const prevUrl = coverUrl[restorePath];
+  const prevState = coverState[restorePath];
+  // Return immediately; hide the old cover and show the listing shimmer.
+  coverState[restorePath] = "loading";
+  delete coverUrl[restorePath];
+  delete coverOverlayUrl[restorePath];
+  delete coverOverlayKey[restorePath];
+  delete coverOverlayReady[restorePath];
+  exitCoverPick(false);
+  selectedPath.value = restorePath;
+  afterLayout(() => {
+    measureColumns();
+    void locateEntry(restorePath);
+    scheduleCoverLoad();
+  });
+  void setBookCoverPage({
+    path: restorePath,
+    index: pageIndex,
+    passwords,
+    locale: localeValue,
+    pdfRasterize,
+    readSubfolder,
+  })
+    .then((peeked) => {
+      if (coverWriteGen[restorePath] !== gen) return;
+      applyChosenCover(restorePath, peeked);
+    })
+    .catch((error) => {
+      if (coverWriteGen[restorePath] !== gen) return;
+      if (prevUrl) {
+        if (prevKey) coverKey[restorePath] = prevKey;
+        coverUrl[restorePath] = prevUrl;
+        coverState[restorePath] = prevState ?? "ready";
+      } else {
+        delete coverKey[restorePath];
+        coverState[restorePath] = "idle";
+        scheduleCoverLoad();
+      }
+      notifyError(String(error));
+    });
 }
 
 function closeCtx() {
@@ -551,14 +764,12 @@ function scheduleCoverLoad() {
 }
 
 async function loadVisibleCovers() {
+  if (coverPick.value) return;
   const grid = gridRef.value;
   if (!grid) return;
   const indices = grid.getLoadIndices(1) ?? [];
   const epoch = ++loadEpoch;
-  const passwords =
-    settings.passwordBookEnabled && settings.passwordBook.length
-      ? [...settings.passwordBook]
-      : [];
+  const passwords = coverPasswords();
   for (const index of indices) {
     if (epoch !== loadEpoch) return;
     const entry = entryAt(index);
@@ -722,6 +933,27 @@ watch(
   },
 );
 
+function bindListingObserver() {
+  resizeObserver?.disconnect();
+  const el = gridRef.value?.scrollEl ?? null;
+  if (!el) return;
+  resizeObserver = new ResizeObserver(() => measureColumns());
+  resizeObserver.observe(el);
+}
+
+watch(coverPick, (pick) => {
+  afterLayout(() => {
+    if (pick) {
+      pickGridRef.value?.layoutGrid();
+      void pickGridRef.value?.scrollToIndex(0, { align: "auto" });
+      return;
+    }
+    bindListingObserver();
+    measureColumns();
+    scheduleCoverLoad();
+  });
+});
+
 watch(
   [entries, comic],
   () => {
@@ -731,9 +963,14 @@ watch(
 );
 
 watch(bookDirLocateRequest, () => {
+  if (coverPick.value) exitCoverPick(false);
   void nextTick(() => {
     void locateCurrent("smooth");
   });
+});
+
+watch(bookDirCoverPickExitRequest, () => {
+  exitCoverPick();
 });
 
 watch(typeIconEpoch, () => {
@@ -751,11 +988,7 @@ onMounted(() => {
   void nextTick(() => {
     measureColumns();
     updateCrumbCollapse();
-    const el = gridRef.value?.scrollEl ?? null;
-    if (el) {
-      resizeObserver = new ResizeObserver(() => measureColumns());
-      resizeObserver.observe(el);
-    }
+    bindListingObserver();
     const pathEl = crumbPathRef.value;
     if (pathEl && typeof ResizeObserver !== "undefined") {
       crumbPathRo = new ResizeObserver(() => updateCrumbCollapse());
@@ -783,6 +1016,8 @@ onBeforeUnmount(() => {
   unlistenCoverReady?.();
   unlistenCoverReady = null;
   bookDirHasCurrent.value = false;
+  bookDirCoverPickActive.value = false;
+  finishCoverPickSession();
 });
 </script>
 
@@ -872,7 +1107,24 @@ onBeforeUnmount(() => {
       </div>
     </nav>
 
+    <AppPageThumbGrid
+      v-if="coverPick"
+      :key="`${coverPick.path}:${coverPickEpoch}`"
+      ref="pickGridRef"
+      class="book-dir-grid"
+      :item-count="coverPick.pages.length"
+      :thumb-size="settings.thumbSize"
+      :show-index="settings.thumbShowIndex"
+      :show-name="settings.thumbShowName"
+      :background-color="settings.backgroundColor"
+      :image-src="coverPickSrc"
+      :page-name="coverPickName"
+      :scrubbing="thumbSizeScrubbing"
+      compensate-gutter
+      @choose="applyCoverPick"
+    />
     <AppVirtualGrid
+      v-else
       ref="gridRef"
       class="book-dir-grid"
       :item-count="itemCount"
@@ -885,6 +1137,7 @@ onBeforeUnmount(() => {
       :overscan="3"
       @scroll="onGridScroll"
       @visible-indices="onVisibleIndices"
+      @click="onGridClick"
     >
       <template #default="{ index }">
         <button
@@ -1007,18 +1260,29 @@ onBeforeUnmount(() => {
         class="book-dir-ctx"
         :style="{ left: `${ctx.x}px`, top: `${ctx.y}px` }"
       >
-        <template v-if="ctx.entry.kind === 'dir'">
-          <button type="button" role="menuitem" @click="ctxEnter">
-            <AppIcon name="folderOpen" />
-            <span class="label">{{ t("bookDirEnter") }}</span>
-          </button>
-          <div class="sep" />
-        </template>
         <button type="button" role="menuitem" @click="ctxOpen">
           <AppIcon name="open" />
           <span class="label">{{ t("bookDirOpenItem") }}</span>
         </button>
+        <button
+          v-if="ctx.entry.kind === 'dir'"
+          type="button"
+          role="menuitem"
+          @click="ctxEnter"
+        >
+          <AppIcon name="enter" />
+          <span class="label">{{ t("bookDirEnter") }}</span>
+        </button>
         <div class="sep" />
+        <button
+          type="button"
+          role="menuitem"
+          :disabled="!entryHasCover(ctx.entry.path)"
+          @click="ctxPickCover"
+        >
+          <AppIcon name="image" />
+          <span class="label">{{ t("bookDirPickCover") }}</span>
+        </button>
         <button type="button" role="menuitem" @click="ctxReveal">
           <span class="menu-ico" aria-hidden="true" />
           <span class="label">{{ t("showInExplorer") }}</span>
@@ -1219,6 +1483,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   padding: 16px;
+  overflow-x: hidden;
 }
 
 .thumb {

@@ -257,7 +257,7 @@ SuperManGa/
 │   ├── App.vue
 │   ├── reader.ts             # 阅读状态、打开漫画、设置、快捷键等核心逻辑
 │   ├── i18n.ts               # 五语言文案
-│   ├── components/           # UI（阅读视图、书籍目录视图、设置、OCR/神经资源对话框；共享 App* 控件等）
+│   ├── components/           # UI（阅读视图、书籍目录视图、设置、OCR/神经资源对话框；共享 App* 控件、页缩略图格子 AppPageThumbGrid 等）
 │   ├── composables/
 │   ├── assets/
 │   └── lib/
@@ -421,10 +421,10 @@ flowchart TD
 | 项 | 说明 |
 |---|---|
 | 入口 | 工具栏按钮 / 快捷键 `D`（`shortcut` id：`bookDir`）；与缩略图互斥 |
-| 状态 | `reader.ts`：`bookDirOpen`、`bookDirPath`、`bookDirHasCurrent`、`bookDirLocateRequest` |
-| 前端 | [`BookDirView.vue`](../src/components/BookDirView.vue)、[`lib/bookDir.ts`](../src/lib/bookDir.ts) |
-| 后端 | [`book_dir.rs`](../src-tauri/src/book_dir.rs)：`list_book_dir`、`peek_book_cover`、`file_type_icon` |
-| 协议 | `cover`（封面 WebP / 原图 peek、扩展名类型图标）；键形如 `covers/…`、`type-icons/…` |
+| 状态 | `reader.ts`：`bookDirOpen`、`bookDirPath`、`bookDirHasCurrent`、`bookDirLocateRequest`、`bookDirCoverPickActive` |
+| 前端 | [`BookDirView.vue`](../src/components/BookDirView.vue)、[`lib/bookDir.ts`](../src/lib/bookDir.ts)、页列表 [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) |
+| 后端 | [`book_dir.rs`](../src-tauri/src/book_dir.rs)：`list_book_dir`、`peek_book_cover`、`list_book_cover_pages`、`begin_book_cover_pick`、`peek_book_cover_page`、`set_book_cover_page`、`end_book_cover_pick`、`file_type_icon` |
+| 协议 | `cover`（封面 WebP / 原图 peek、选封面原图、扩展名类型图标）；键形如 `covers/…`、`covers/pick/{index}`、`type-icons/…` |
 
 ```mermaid
 flowchart TD
@@ -442,11 +442,12 @@ flowchart TD
 
 要点：
 
-- **列表**：可打开的压缩包 / 电子书 / 子文件夹；面包屑 + 后退 / 前进 / 上层；右键进入 / 打开 / 在资源管理器中显示。
+- **列表**：可打开的压缩包 / 电子书 / 子文件夹；面包屑 + 后退 / 前进 / 上层；右键打开 / 进入 / 选择封面 / 在资源管理器中显示。列表项没有封面图时「选择封面」禁用。
+- **选择封面**：不打开阅读会话、不切到缩略图视图；面包屑保留，右侧工具栏仍高亮「书籍目录」。左侧工具按钮改为缩略图视图那一套（显示页码、显示名称、缩略图尺寸），并读写页缩略图的 `thumbShowIndex` / `thumbShowName` / `thumbSize`。选封面没有当前页，因此不显示「定位到当前页」。页列表复用 [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) 直接显示该漫画的原图（CSS 缩放到格子）。单击一页后立刻回到目录列表，该格子先显示封面加载中的流光；所选原图在后台压成封面 WebP，落盘后再显示新封面。文件夹页列表跟随 `readSubfolder`。需解压/抽取的类型优先读 `comic-cache/`，没有缓存时复用阅读器抽取逻辑写入漫画缓存再读图。选封面过程不往封面缓存写页图；封面缓存目录里每本漫画只保留一张封面。
 - **封面**：先 peek 原图尽快上屏；异步压成 WebP 后发 `book-dir-cover-ready`；前端用原图垫底、WebP 叠层（类似 `PageMedia`），就绪后再删 raw，避免缓存虚胖与换图闪烁。加密包可试密码本（不碰阅读会话）。
 - **类型图标**：按扩展名（及文件夹哨兵）缓存到 `type-icon-cache/`；Windows 取壳图标，其它平台尽力或回退。启动后在空闲时对阅读器支持的扩展名 + 文件夹强制重取一次（应对用户改默认打开方式后图标变化）。
 - **定位**：打开目录后滚到当前漫画；极简 / 全屏下面包屑与菜单栏同浮层收起 / 弹出（`chromeTop`），避免被顶栏挡住。
-- **缩略图尺寸 / 显示名称**：独立为 `settings.bookDirThumbSize`、`bookDirThumbShowName`（与页缩略图的 `thumbSize` / `thumbShowName` / `thumbShowIndex` 分开保存）。
+- **缩略图尺寸 / 显示名称**：目录列表独立为 `settings.bookDirThumbSize`、`bookDirThumbShowName`（与页缩略图的 `thumbSize` / `thumbShowName` / `thumbShowIndex` 分开保存）。选封面页列表改用页缩略图那一套设置。
 
 ---
 

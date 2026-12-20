@@ -244,32 +244,52 @@ pub fn render_pages(path: PathBuf, page_count: usize, password: Option<String>, 
     }
 }
 
-/// First page / first extractable image for book directory covers (no ExtractJob / session).
-pub fn peek_cover_bytes(
+/// Page / image names for the book-directory cover picker (no reader session).
+pub fn cover_page_names(
     app: &AppHandle,
     path: &Path,
     locale: &str,
     password: Option<&str>,
     rasterize: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<String>, String> {
     match plan_open(app, path, locale, password, rasterize)? {
-        PdfPlan::Embedded { images } => {
-            let first = images
-                .into_iter()
-                .next()
-                .ok_or_else(|| tr(locale, "没有找到图片", "No images found"))?;
-            Ok(first.bytes)
-        }
-        PdfPlan::Pdfium { .. } => render_page0_jpeg(app, path, locale, password),
-        PdfPlan::PdfiumImages { .. } => peek_first_pdfium_image(app, path, locale, password),
+        PdfPlan::Embedded { images } => Ok(list_rels_for_embedded(&images)),
+        PdfPlan::Pdfium { page_count, .. } => Ok(list_rels_for_pdfium(page_count)),
+        PdfPlan::PdfiumImages { rels } => Ok(rels),
     }
 }
 
-fn render_page0_jpeg(
+/// Bytes for one cover-picker page / embedded image.
+pub fn cover_page_bytes(
     app: &AppHandle,
     path: &Path,
     locale: &str,
     password: Option<&str>,
+    rasterize: bool,
+    index: usize,
+) -> Result<Vec<u8>, String> {
+    match plan_open(app, path, locale, password, rasterize)? {
+        PdfPlan::Embedded { images } => images
+            .into_iter()
+            .nth(index)
+            .map(|image| image.bytes)
+            .ok_or_else(|| tr(locale, "没有找到图片", "No images found")),
+        PdfPlan::Pdfium { page_count, .. } => {
+            if index >= page_count {
+                return Err(tr(locale, "没有找到图片", "No images found"));
+            }
+            render_page_jpeg(app, path, locale, password, index)
+        }
+        PdfPlan::PdfiumImages { .. } => peek_pdfium_image(app, path, locale, password, index),
+    }
+}
+
+fn render_page_jpeg(
+    app: &AppHandle,
+    path: &Path,
+    locale: &str,
+    password: Option<&str>,
+    index: usize,
 ) -> Result<Vec<u8>, String> {
     let pdfium = try_load_pdfium(app)?;
     let document = pdfium
@@ -277,7 +297,7 @@ fn render_page0_jpeg(
         .map_err(|err| format_pdf_err(err, locale, password.is_some()))?;
     let page = document
         .pages()
-        .get(0)
+        .get(index as u16)
         .map_err(|err| err.to_string())?;
     let width = page.width().value;
     let height = page.height().value;
@@ -292,16 +312,18 @@ fn render_page0_jpeg(
     encode_jpeg_bytes(&image)
 }
 
-fn peek_first_pdfium_image(
+fn peek_pdfium_image(
     app: &AppHandle,
     path: &Path,
     locale: &str,
     password: Option<&str>,
+    index: usize,
 ) -> Result<Vec<u8>, String> {
     let pdfium = try_load_pdfium(app)?;
     let document = pdfium
         .load_pdf_from_file(path, password)
         .map_err(|err| format_pdf_err(err, locale, password.is_some()))?;
+    let mut seen = 0usize;
     for page in document.pages().iter() {
         let mut found: Option<Vec<u8>> = None;
         visit_page_objects(page.objects().iter(), &mut |img| {
@@ -309,7 +331,10 @@ fn peek_first_pdfium_image(
                 return;
             }
             if let Some((_ext, bytes)) = image_object_file_bytes(img) {
-                found = Some(bytes);
+                if seen == index {
+                    found = Some(bytes);
+                }
+                seen += 1;
             }
         });
         if let Some(bytes) = found {

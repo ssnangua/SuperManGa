@@ -8,6 +8,7 @@ export type BookDirEntry = {
 };
 
 export type CoverPeek = { key: string };
+export type CoverPage = { index: number; name: string };
 export type TypeIconPeek = { key: string };
 
 /** Fired when a raw cover has been compacted to WebP (raw deleted). */
@@ -40,7 +41,7 @@ export function coverKeyBase(key: string): string {
   return name.replace(/\.webp$/i, "").replace(/\.src\.[^.]+$/i, "");
 }
 
-export function coverAssetUrl(key: string): string {
+export function coverAssetUrl(key: string, bust?: string | number): string {
   if (!key) return "";
   const origin = /Windows|Android/i.test(navigator.userAgent)
     ? "http://cover.localhost"
@@ -51,7 +52,9 @@ export function coverAssetUrl(key: string): string {
     .filter(Boolean)
     .map((part) => encodeURIComponent(part))
     .join("/");
-  return `${origin}/${path}`;
+  const url = `${origin}/${path}`;
+  if (bust == null || bust === "") return url;
+  return `${url}?v=${encodeURIComponent(String(bust))}`;
 }
 
 /** Cover protocol URL for a type-icon key, with optional epoch cache-bust. */
@@ -77,6 +80,60 @@ export async function peekBookCover(options: {
     passwords: options.passwords ?? null,
     locale: options.locale,
     pdfRasterize: options.pdfRasterize ?? false,
+  });
+}
+
+export async function listBookCoverPages(options: {
+  path: string;
+  passwords?: string[];
+  locale: string;
+  pdfRasterize?: boolean;
+  readSubfolder?: boolean;
+}): Promise<CoverPage[]> {
+  return invoke<CoverPage[]>("list_book_cover_pages", {
+    path: options.path,
+    passwords: options.passwords ?? null,
+    locale: options.locale,
+    pdfRasterize: options.pdfRasterize ?? false,
+    readSubfolder: options.readSubfolder ?? false,
+  });
+}
+
+export async function beginBookCoverPick(options: {
+  path: string;
+  passwords?: string[];
+  locale: string;
+  pdfRasterize?: boolean;
+  readSubfolder?: boolean;
+}): Promise<void> {
+  await invoke("begin_book_cover_pick", {
+    path: options.path,
+    passwords: options.passwords ?? null,
+    locale: options.locale,
+    pdfRasterize: options.pdfRasterize ?? false,
+    readSubfolder: options.readSubfolder ?? false,
+  });
+}
+
+export async function endBookCoverPick(): Promise<void> {
+  await invoke("end_book_cover_pick");
+}
+
+export async function setBookCoverPage(options: {
+  path: string;
+  index: number;
+  passwords?: string[];
+  locale: string;
+  pdfRasterize?: boolean;
+  readSubfolder?: boolean;
+}): Promise<CoverPeek> {
+  return invoke<CoverPeek>("set_book_cover_page", {
+    path: options.path,
+    index: options.index,
+    passwords: options.passwords ?? null,
+    locale: options.locale,
+    pdfRasterize: options.pdfRasterize ?? false,
+    readSubfolder: options.readSubfolder ?? false,
   });
 }
 

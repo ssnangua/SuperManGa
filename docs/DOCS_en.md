@@ -257,7 +257,7 @@ SuperManGa/
 │   ├── App.vue
 │   ├── reader.ts             # Reading state, open comic, settings, shortcuts
 │   ├── i18n.ts               # Five UI locales
-│   ├── components/           # Reader UI, BookDirView, settings, OCR/neural dialogs; shared App* …
+│   ├── components/           # Reader UI, BookDirView, settings, OCR/neural dialogs; shared App* controls and AppPageThumbGrid
 │   ├── composables/
 │   ├── assets/
 │   └── lib/
@@ -421,10 +421,10 @@ Distinct from **bookshelf** host: **bookDir** is the in-reader **sibling-directo
 | Item | Detail |
 |---|---|
 | Entry | Toolbar button / shortcut `D` (shortcut id `bookDir`); mutually exclusive with thumbnails |
-| State | `reader.ts`: `bookDirOpen`, `bookDirPath`, `bookDirHasCurrent`, `bookDirLocateRequest` |
-| Frontend | [`BookDirView.vue`](../src/components/BookDirView.vue), [`lib/bookDir.ts`](../src/lib/bookDir.ts) |
-| Backend | [`book_dir.rs`](../src-tauri/src/book_dir.rs): `list_book_dir`, `peek_book_cover`, `file_type_icon` |
-| Protocol | `cover` (cover WebP / raw peek, extension type icons); keys like `covers/…`, `type-icons/…` |
+| State | `reader.ts`: `bookDirOpen`, `bookDirPath`, `bookDirHasCurrent`, `bookDirLocateRequest`, `bookDirCoverPickActive` |
+| Frontend | [`BookDirView.vue`](../src/components/BookDirView.vue), [`lib/bookDir.ts`](../src/lib/bookDir.ts), page grid [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) |
+| Backend | [`book_dir.rs`](../src-tauri/src/book_dir.rs): `list_book_dir`, `peek_book_cover`, `list_book_cover_pages`, `begin_book_cover_pick`, `peek_book_cover_page`, `set_book_cover_page`, `end_book_cover_pick`, `file_type_icon` |
+| Protocol | `cover` (cover WebP / raw peek, cover-pick originals, extension type icons); keys like `covers/…`, `covers/pick/{index}`, `type-icons/…` |
 
 ```mermaid
 flowchart TD
@@ -442,11 +442,12 @@ flowchart TD
 
 Notes:
 
-- **Listing**: openable archives / ebooks / subfolders; breadcrumbs + back / forward / up; context menu enter / open / reveal in file manager.
+- **Listing**: openable archives / ebooks / subfolders; breadcrumbs + back / forward / up; context menu open / enter / choose cover / reveal in file manager. **Choose cover** is disabled when the listing tile has no cover.
+- **Choose cover**: does not open a reader session or switch to the thumbnails view; breadcrumbs stay, and the right-hand toolbar keeps the Book Directory button highlighted. Left-hand tools switch to the thumbnails set (show page numbers, show names, thumbnail size) and read/write the page-thumbnail settings `thumbShowIndex` / `thumbShowName` / `thumbSize`. Cover pick has no current page, so **Locate current page** is hidden. The page list reuses [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) to show that comic’s original pages (CSS-scaled into the tiles). Clicking a page returns to the directory listing immediately and shows the cover-loading shimmer on that tile; the chosen original is encoded to the cover WebP in the background, then the new cover appears once it is on disk. Folder page lists follow `readSubfolder`. Extract-backed books read pages from `comic-cache/` when present, otherwise reuse the reader extract path to fill that cache. The picker does not write page images into the cover cache; the cover cache keeps one cover image per comic.
 - **Covers**: peek raw for a fast first paint; async WebP then `book-dir-cover-ready`; frontend keeps raw underneath and shows WebP as an overlay (same idea as `PageMedia`) before deleting raw so the cache does not bloat and the swap does not flash. Encrypted archives may try the password book (does not touch the reader session).
 - **Type icons**: cached per extension (plus a folder sentinel) under `type-icon-cache/`; full shell icons on Windows, best-effort elsewhere. After startup, idle time force-refreshes reader-supported extensions + folder (so icons track default-app association changes).
 - **Locate**: scroll to the current comic after listing; in minimalist / fullscreen the crumb bar floats and reveals with the menubar (`chromeTop`) so it is not covered.
-- **Thumb size / show name**: stored separately as `settings.bookDirThumbSize` and `bookDirThumbShowName` (independent of page-thumbnail `thumbSize` / `thumbShowName` / `thumbShowIndex`).
+- **Thumb size / show name**: the directory listing stores `settings.bookDirThumbSize` and `bookDirThumbShowName` independently of page-thumbnail `thumbSize` / `thumbShowName` / `thumbShowIndex`. The cover-pick page list uses the page-thumbnail settings.
 
 ---
 

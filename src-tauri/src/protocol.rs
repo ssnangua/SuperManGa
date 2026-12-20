@@ -38,7 +38,7 @@ pub fn cover_respond(app: &AppHandle, uri: &tauri::http::Uri) -> tauri::http::Re
             tauri::http::Response::builder()
                 .status(200)
                 .header(tauri::http::header::CONTENT_TYPE, mime)
-                .header(tauri::http::header::CACHE_CONTROL, "private, max-age=86400"),
+                .header(tauri::http::header::CACHE_CONTROL, "no-store"),
             bytes,
         ),
         Err(message) => with_cors(
@@ -53,9 +53,17 @@ pub fn cover_respond(app: &AppHandle, uri: &tauri::http::Uri) -> tauri::http::Re
 
 fn read_cover(app: &AppHandle, uri: &tauri::http::Uri) -> Result<(String, Vec<u8>), String> {
     let key = neural_key(uri).ok_or_else(|| "bad cover url".to_string())?;
+    if let Some(index) = cover_pick_index(&key) {
+        let (bytes, mime) = crate::book_dir::read_cover_pick_image(app, index)?;
+        return Ok((mime, bytes));
+    }
     let (path, mime) = crate::book_dir::resolve_cached_file(app, &key)?;
     let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
     Ok((mime, bytes))
+}
+
+fn cover_pick_index(key: &str) -> Option<usize> {
+    key.strip_prefix("covers/pick/")?.parse().ok()
 }
 
 fn read_neural(app: &AppHandle, uri: &tauri::http::Uri) -> Result<Vec<u8>, String> {

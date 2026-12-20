@@ -46,6 +46,7 @@ import {
   sideTab,
   thumbnailsOpen,
   bookDirOpen,
+  bookDirCoverPickActive,
   toggleBookDir,
   toggleFullscreen,
   toggleMinimalist,
@@ -137,6 +138,7 @@ watch(
     [
       thumbnailsOpen.value,
       bookDirOpen.value,
+      bookDirCoverPickActive.value,
       pageBookmarked.value,
       playing.value,
       settings.minimalist,
@@ -731,7 +733,7 @@ const showSeek = computed(() => {
           :class="{ on: !!comic && !chromeOverlay && sideOpen }"
           @click="toggleSide(sideTab)"
          icon="panelOn" />
-        <template v-if="thumbnailsOpen">
+        <template v-if="thumbnailsOpen || bookDirCoverPickActive">
           <AppButton
             icon="itemHeader"
             :class="{ on: settings.thumbShowIndex }"
@@ -801,6 +803,7 @@ const showSeek = computed(() => {
             </AppMenu>
           </div>
           <AppButton
+            v-if="thumbnailsOpen"
             icon="location"
             :disabled="pageCount <= 0"
             :data-tip="t('thumbLocate')"

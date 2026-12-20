@@ -257,10 +257,19 @@ pub fn purge_key(cache_root: &Path, key: &str) {
 }
 
 pub fn try_reuse(cache_root: &Path, key: &str, count: usize) -> Option<Vec<PathBuf>> {
+    let paths = cached_files(cache_root, key)?;
+    if paths.len() != count {
+        return None;
+    }
+    Some(paths)
+}
+
+/// Completed extract cache files for `key`, if the manifest and every page exist.
+pub fn cached_files(cache_root: &Path, key: &str) -> Option<Vec<PathBuf>> {
     let dir = final_dir(cache_root, key);
     let manifest: Manifest =
         serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).ok()?).ok()?;
-    if !manifest.complete || manifest.files.len() != count {
+    if !manifest.complete || manifest.files.is_empty() {
         return None;
     }
     let paths: Vec<_> = manifest.files.iter().map(|file| dir.join(file)).collect();
@@ -269,6 +278,21 @@ pub fn try_reuse(cache_root: &Path, key: &str, count: usize) -> Option<Vec<PathB
     } else {
         None
     }
+}
+
+/// True when a reader extract is writing `{key}-{session}` work dirs.
+pub fn extract_in_progress(cache_root: &Path, key: &str) -> bool {
+    let prefix = format!("{key}-");
+    let Ok(entries) = fs::read_dir(cache_root) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with(&prefix)
+            && name.as_ref() != format!("{key}-coverpick")
+            && entry.path().is_dir()
+    })
 }
 
 /// Write manifest into `work_dir`, then atomically replace `final_dir` with it.

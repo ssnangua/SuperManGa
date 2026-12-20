@@ -462,6 +462,109 @@ pub async fn peek_book_cover(
 }
 
 #[tauri::command]
+pub async fn list_book_cover_pages(
+    app: AppHandle,
+    path: String,
+    passwords: Option<Vec<String>>,
+    locale: String,
+    pdf_rasterize: Option<bool>,
+    read_subfolder: Option<bool>,
+) -> Result<Vec<crate::book_dir::CoverPage>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::list_cover_pages(
+            &app,
+            std::path::Path::new(&path),
+            passwords.as_deref().unwrap_or(&[]),
+            &locale,
+            pdf_rasterize.unwrap_or(false),
+            read_subfolder.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn begin_book_cover_pick(
+    app: AppHandle,
+    path: String,
+    passwords: Option<Vec<String>>,
+    locale: String,
+    pdf_rasterize: Option<bool>,
+    read_subfolder: Option<bool>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::begin_cover_pick(
+            &app,
+            std::path::Path::new(&path),
+            passwords.as_deref().unwrap_or(&[]),
+            &locale,
+            pdf_rasterize.unwrap_or(false),
+            read_subfolder.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn peek_book_cover_page(
+    app: AppHandle,
+    path: String,
+    index: usize,
+    passwords: Option<Vec<String>>,
+    locale: String,
+    pdf_rasterize: Option<bool>,
+    read_subfolder: Option<bool>,
+) -> Result<crate::book_dir::CoverPeek, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::peek_cover_page(
+            &app,
+            std::path::Path::new(&path),
+            index,
+            passwords.as_deref().unwrap_or(&[]),
+            &locale,
+            pdf_rasterize.unwrap_or(false),
+            read_subfolder.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn end_book_cover_pick(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::book_dir::end_cover_pick(&app))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_book_cover_page(
+    app: AppHandle,
+    path: String,
+    index: usize,
+    passwords: Option<Vec<String>>,
+    locale: String,
+    pdf_rasterize: Option<bool>,
+    read_subfolder: Option<bool>,
+) -> Result<crate::book_dir::CoverPeek, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::set_cover_page(
+            &app,
+            std::path::Path::new(&path),
+            index,
+            passwords.as_deref().unwrap_or(&[]),
+            &locale,
+            pdf_rasterize.unwrap_or(false),
+            read_subfolder.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
 pub async fn file_type_icon(
     app: AppHandle,
     ext: String,

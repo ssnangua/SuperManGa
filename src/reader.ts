@@ -1348,9 +1348,16 @@ export function locateCurrentThumbnail() {
 export const bookDirHasCurrent = ref(false);
 /** Bumped to ask BookDirView to scroll the current comic into view. */
 export const bookDirLocateRequest = ref(0);
+/** True while BookDirView is showing a comic's pages to pick a cover. */
+export const bookDirCoverPickActive = ref(false);
+/** Bumped to leave the cover-picker list and return to the directory listing. */
+export const bookDirCoverPickExitRequest = ref(0);
 
 export function locateCurrentBookDirItem() {
   if (!bookDirOpen.value || !bookDirHasCurrent.value) return;
+  if (bookDirCoverPickActive.value) {
+    bookDirCoverPickExitRequest.value += 1;
+  }
   bookDirLocateRequest.value += 1;
 }
 
@@ -2784,6 +2791,10 @@ export function closeDialogs() {
     thumbnailsOpen.value = false;
     return true;
   }
+  if (bookDirCoverPickActive.value) {
+    bookDirCoverPickExitRequest.value += 1;
+    return true;
+  }
   if (bookDirOpen.value) {
     bookDirOpen.value = false;
     return true;
@@ -2821,6 +2832,10 @@ export function pathParent(path: string): string | null {
 export function toggleBookDir() {
   if (!comic.value) return;
   if (bookDirOpen.value) {
+    if (bookDirCoverPickActive.value) {
+      bookDirCoverPickExitRequest.value += 1;
+      return;
+    }
     bookDirOpen.value = false;
     return;
   }

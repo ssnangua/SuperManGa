@@ -55,6 +55,7 @@ import lock from "../assets/lock.svg?raw";
 import rotate from "../assets/rotate.svg?raw";
 import keyboard from "../assets/keyboard.svg?raw";
 import open from "../assets/open.svg?raw";
+import enter from "../assets/enter.svg?raw";
 import save from "../assets/save.svg?raw";
 import info from "../assets/info.svg?raw";
 import help from "../assets/help.svg?raw";
@@ -146,6 +147,7 @@ const assets: Record<string, string> = {
   rotate: normalizeSvg(rotate),
   keyboard: normalizeSvg(keyboard),
   open: normalizeSvg(open),
+  enter: normalizeSvg(enter),
   save: normalizeSvg(save),
   info: normalizeSvg(info),
   help: normalizeSvg(help),
