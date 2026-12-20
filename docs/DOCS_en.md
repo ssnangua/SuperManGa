@@ -1,4 +1,4 @@
-﻿# Developer Documentation
+# Developer Documentation
 
 This document is for developers and maintainers. User-facing notes live in [README_en.md](README_en.md).
 
@@ -399,6 +399,8 @@ On book switch / close: Rust `open_path` cancels the previous archive backend; t
 | `splitDoublePages` | **Split into two pages**: splits each image in half by reading direction and recombines them in double-page mode |
 
 Play / Stop defaults to `P`. `PageDown` goes to the next page. The fixed `Space` key matches a left click on the stage: it advances one screen while the view can still scroll, otherwise it turns the page. In the shortcuts list, `Space` is labeled Next Page / Next Screen and cannot be remapped.
+
+Hovering a File → Recently Opened row shows a close button on the right; clicking it removes that entry from `history.json` and leaves the menu open.
 
 Reading mode, split-into-two-pages, show cover alone, the active mode’s fit / direction / fixed width / original scale plus zoom, resample profile, brightness / contrast / saturation, text detector, OCR engine, and OCR source language are stored on that comic’s `history.json` entry as `view`. Target language and translation provider stay in `reader.json` and are shared by every comic. Reopening a comic still in history restores `view` first, then seeks by physical page index, and writes the `reader.json` fields from that view so they match the last opened comic. A comic that is not in history uses the matching `reader.json` defaults left by the last opened comic; split and cover-alone default to off. Older history rows that lack the later fields fill them from `reader.json` on open. The translation toggle stays session-only and turns off when the comic is closed or replaced. When a comic falls off the history limit, its reading view is dropped with it.
 

@@ -83,10 +83,20 @@ withDefaults(
 
 .app-menu.history-menu .history-virtual {
   height: 100%;
+  padding: 4px 0;
 }
 
 .app-menu.history-menu .history-list button {
   height: 100%;
+}
+
+.app-menu.history-menu .history-row .history-open {
+  width: auto;
+}
+
+.app-menu.history-menu .history-row .history-remove {
+  width: auto;
+  padding: 0 4px;
 }
 
 .app-menu.history-menu .history-foot {

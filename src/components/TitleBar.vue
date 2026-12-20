@@ -48,6 +48,7 @@ import {
 import AppSelectOptionRow from "./AppSelectOptionRow.vue";
 import {
   clearHistory,
+  removeHistory,
   refreshHistoryFromStore,
   closeComic,
   colorAdjustOpen,
@@ -403,6 +404,8 @@ function rebindHistoryTypeIconUrls() {
 
 /** Menu row: 6px pad + 18px line + 6px pad. */
 const HISTORY_ROW_STRIDE = 30;
+/** Matches `.history-virtual { padding: 4px 0 }` under border-box. */
+const HISTORY_LIST_PAD_Y = 8;
 const HISTORY_LIST_MIN_HEIGHT = 48;
 
 function historyListWindowMax(): number {
@@ -415,7 +418,7 @@ const historyListMaxHeight = ref(historyListWindowMax());
 const historyListHeightPx = computed(() => {
   const n = history.value.length;
   if (n <= 0) return 0;
-  return Math.min(n * HISTORY_ROW_STRIDE, historyListMaxHeight.value);
+  return Math.min(n * HISTORY_ROW_STRIDE + HISTORY_LIST_PAD_Y, historyListMaxHeight.value);
 });
 
 const historyMenuWidthPx = computed(() => {
@@ -592,6 +595,10 @@ async function openHistory(item: HistoryItem) {
   await openComic(item.path);
 }
 
+async function removeHistoryItem(path: string) {
+  await removeHistory(path);
+}
+
 function openSettings() {
   closeMenus();
   openSettingsDialog();
@@ -751,21 +758,35 @@ onBeforeUnmount(() => {
                     @visible-indices="onHistoryVisible"
                   >
                     <template #default="{ index }">
-                      <button
-                        type="button"
-                        :title="history[index]!.path"
-                        @click="openHistory(history[index]!)"
-                      >
-                        <img
-                          v-if="historyTypeIconUrl(history[index]!)"
-                          class="history-type-icon"
-                          :src="historyTypeIconUrl(history[index]!)"
-                          alt=""
-                          draggable="false"
-                        />
-                        <span v-else class="menu-ico" aria-hidden="true" />
-                        <span class="label">{{ fileName(history[index]!) }}</span>
-                      </button>
+                      <div class="history-row">
+                        <button
+                          type="button"
+                          class="history-open"
+                          @click="openHistory(history[index]!)"
+                        >
+                          <img
+                            v-if="historyTypeIconUrl(history[index]!)"
+                            class="history-type-icon"
+                            :src="historyTypeIconUrl(history[index]!)"
+                            alt=""
+                            draggable="false"
+                          />
+                          <span v-else class="menu-ico" aria-hidden="true" />
+                          <span
+                            class="label"
+                            :title="history[index]!.path"
+                          >{{ fileName(history[index]!) }}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="history-remove"
+                          :title="t('historyRemove')"
+                          :aria-label="t('historyRemove')"
+                          @click.stop="removeHistoryItem(history[index]!.path)"
+                        >
+                          <AppIcon name="close" size="sm" />
+                        </button>
+                      </div>
                     </template>
                   </AppVirtualList>
                 </div>
@@ -1444,5 +1465,56 @@ onBeforeUnmount(() => {
   width: 14px;
   height: 14px;
   object-fit: contain;
+}
+
+.history-row {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+.history-row:hover,
+.history-row:focus-within {
+  background: var(--chrome-hover);
+  color: var(--chrome-active);
+}
+
+.history-row .history-open,
+.history-row .history-remove {
+  height: 100%;
+}
+
+.history-row .history-open {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.history-row .history-remove {
+  display: none;
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  justify-content: center;
+}
+
+.history-row:hover .history-remove,
+.history-row:focus-within .history-remove {
+  display: inline-flex;
+}
+
+.history-row .history-remove:hover:not(:disabled),
+.history-row .history-remove:focus-visible {
+  color: var(--accent);
+  background: transparent;
+}
+
+.history-row .history-open:hover:not(:disabled),
+.history-row .history-open.is-hot:not(:disabled) {
+  background: transparent;
 }
 </style>
