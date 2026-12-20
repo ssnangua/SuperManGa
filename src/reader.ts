@@ -73,7 +73,7 @@ import {
 } from "./lib/pageSplit";
 import { spreadIndexes, spreadStart, type ReadingMode } from "./lib/spread";
 import { ensureFocusTapGuard } from "./lib/focusTap";
-import { nudgeStageScroll, planStageStep, remainingStageScroll, stageOverflows } from "./lib/stagePointer";
+import { nudgeStageScroll, planStageStep, remainingStageScroll, stageOverflows, stepStageScroll } from "./lib/stagePointer";
 import { parseBookmarks, serializeBookmarks, type Bookmark } from "./lib/bookmarks";
 import { bindDisplayScale, screenScale } from "./lib/displayScale";
 import { withReaderJsonLock } from "./lib/readerJsonLock";
@@ -114,7 +114,7 @@ import {
   FIXED_LOGS_ACCEL,
   acceleratorToDisplayText,
   keyboardEventToAccelerator,
-  isListedShortcut,
+  isEditableShortcut,
   matchShortcutAction,
   mergeShortcutBindings,
   normalizeAccelerator,
@@ -826,7 +826,7 @@ function comicViewPrefsEqual(left: ComicViewPrefs | undefined, right: ComicViewP
   }
 }
 
-/** Apply a comic view without treating it as a `reader.json` default change. */
+/** Apply a comic view. `reader.json` is synced afterwards so it matches the last opened comic. */
 function applyComicViewPrefs(prefs: ComicViewPrefs) {
   const next = resolveComicViewPrefs(prefs);
   const prevPersist = suppressSettingsPersist;
@@ -847,14 +847,7 @@ function applyComicViewPrefs(prefs: ComicViewPrefs) {
   } finally {
     suppressSettingsPersist = prevPersist;
   }
-  rememberPersistedSetting("readingMode", settings.readingMode);
-  rememberPersistedSetting("modeFits", toRaw(settings.modeFits));
-  rememberPersistedSetting("zoom", settings.zoom);
-  rememberPersistedSetting("renderProfile", settings.renderProfile);
-  rememberPersistedSetting("brightness", settings.brightness);
-  rememberPersistedSetting("contrast", settings.contrast);
-  rememberPersistedSetting("saturation", settings.saturation);
-  rememberPersistedSetting("translation", toRaw(settings.translation));
+  snapshotDefaultComicView();
 }
 
 export function normalizeFileAssociations(value: unknown): string[] {
@@ -1270,6 +1263,7 @@ function isFixedAccelerator(accel: string): boolean {
     normalized === normalizeAccelerator(FIXED_DEVTOOLS_ACCEL)
     || normalized === normalizeAccelerator(FIXED_LOGS_ACCEL)
     || normalized === "Alt"
+    || normalized === "Space"
   );
 }
 
@@ -1286,7 +1280,7 @@ export function isShortcutAccelOccupied(accel: string, action?: ShortcutActionId
 }
 
 export function setShortcutBinding(action: ShortcutActionId, accel: string): boolean {
-  if (!isListedShortcut(action)) return false;
+  if (!isEditableShortcut(action)) return false;
   const normalized = normalizeAccelerator(accel);
   if (!normalized || normalized === "Escape") return false;
   if (isShortcutAccelOccupied(normalized, action)) return false;
@@ -2762,6 +2756,18 @@ export function setZoom(value: number) {
     : 1;
 }
 
+/** Same as a left click on the stage: next/prev screen while the view overflows, otherwise turn the page. */
+function advanceLikeStageClick(forward: boolean) {
+  if (!comic.value) return;
+  const stage = settings.readingMode === "scroll" ? playScrollHost : pageStage;
+  if (stage && stepStageScroll(stage, forward, modeFit().direction === "rtl", settings.smoothScroll)) {
+    resetPlayClock();
+    return;
+  }
+  turn(forward);
+  resetPlayClock();
+}
+
 export function turn(forward: boolean) {
   if (!comic.value) return;
   if (settings.readingMode === "scroll") {
@@ -3364,6 +3370,7 @@ export async function openComic(path: string) {
         measureTotal.value = info.pages.length;
         const previous = history.value.find((item) => item.path === info.path);
         applyComicViewPrefs(previous?.view ?? defaultComicView ?? defaultComicViewPrefs());
+        await persistSettings();
         void refreshTranslationPrereqs();
         let index = 0;
         let offset = 0;
@@ -4906,6 +4913,9 @@ function runShortcutAction(action: ShortcutActionId) {
       if (!comic.value) return;
       if (settings.readingMode === "scroll") setIndex(pageIndex.value + 1, true);
       else turn(true);
+      return;
+    case "nextSpace":
+      advanceLikeStageClick(true);
       return;
     case "scrollUp":
       if (!comic.value || settings.readingMode !== "scroll") return;

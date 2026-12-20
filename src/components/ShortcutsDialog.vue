@@ -173,13 +173,12 @@ onBeforeUnmount(() => {
             <tr
               v-for="action in listedActions"
               :key="action.id"
-              class="shortcut-row"
-              :class="{ conflict: conflicts.has(action.id) }"
-              :title="t('shortcutEdit')"
-              tabindex="0"
-              @click="startEdit(action.id)"
-              @keydown.enter.prevent="startEdit(action.id)"
-              @keydown.space.prevent="startEdit(action.id)"
+              :class="action.fixed ? 'fixed' : ['shortcut-row', { conflict: conflicts.has(action.id) }]"
+              :title="action.fixed ? undefined : t('shortcutEdit')"
+              :tabindex="action.fixed ? undefined : 0"
+              @click="action.fixed ? undefined : startEdit(action.id)"
+              @keydown.enter.prevent="action.fixed ? undefined : startEdit(action.id)"
+              @keydown.space.prevent="action.fixed ? undefined : startEdit(action.id)"
             >
               <td class="shortcut-icon" :class="{ 'rotate-ccw': action.id === 'rotateCcw' }">
                 <AppIcon v-if="action.icon" :name="action.icon" />

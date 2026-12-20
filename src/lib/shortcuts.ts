@@ -29,6 +29,7 @@ export type ShortcutActionId =
   | "first"
   | "prev"
   | "next"
+  | "nextSpace"
   | "last"
   | "scrollUp"
   | "scrollDown";
@@ -42,6 +43,8 @@ export type ShortcutAction = {
   icon?: string;
   /** When false, the binding stays active but is omitted from the shortcuts list. */
   listed?: boolean;
+  /** Shown in the shortcuts list but cannot be remapped. */
+  fixed?: boolean;
   /** Only active when a comic is open. */
   needsComic?: boolean;
 };
@@ -64,6 +67,7 @@ export const SHORTCUT_ACTIONS: readonly ShortcutAction[] = [
   { id: "first", labelKey: "first", icon: "first", needsComic: true },
   { id: "prev", labelKey: "prev", icon: "prev", needsComic: true },
   { id: "next", labelKey: "next", icon: "next", needsComic: true },
+  { id: "nextSpace", labelKey: "shortcutNextPageOrScreen", icon: "space", needsComic: true, fixed: true },
   { id: "last", labelKey: "last", icon: "last", needsComic: true },
   { id: "play", labelKey: "shortcutPlayToggle", icon: "play", needsComic: true },
   { id: "rotate", labelKey: "rotateCw", icon: "rotate", needsComic: true },
@@ -116,10 +120,11 @@ const DEFAULT_SHORTCUTS_WIN: ShortcutBindingMap = {
   bookmark: "B",
   rotate: "R",
   rotateCcw: "Shift+R",
-  play: "Space",
+  play: "P",
   first: "Home",
   prev: "PageUp",
   next: "PageDown",
+  nextSpace: "Space",
   last: "End",
   scrollUp: "Up",
   scrollDown: "Down",
@@ -275,6 +280,11 @@ export function isListedShortcut(id: ShortcutActionId): boolean {
   return SHORTCUT_ACTIONS.find((action) => action.id === id)?.listed !== false;
 }
 
+export function isEditableShortcut(id: ShortcutActionId): boolean {
+  const action = SHORTCUT_ACTIONS.find((item) => item.id === id);
+  return !!action && action.listed !== false && action.fixed !== true;
+}
+
 export function mergeShortcutBindings(
   defaults: ShortcutBindingMap,
   loaded?: Partial<Record<string, string>>,
@@ -282,11 +292,14 @@ export function mergeShortcutBindings(
   const next = { ...defaults };
   if (!loaded) return next;
   for (const action of SHORTCUT_ACTIONS) {
-    if (!isListedShortcut(action.id)) continue;
+    if (!isEditableShortcut(action.id)) continue;
     const raw = loaded[action.id];
     if (typeof raw !== "string") continue;
     const normalized = normalizeAccelerator(raw);
-    if (normalized) next[action.id] = normalized;
+    if (!normalized) continue;
+    // Space used to be the play default; it is now a fixed next-page key.
+    if (action.id === "play" && normalized === "Space") continue;
+    next[action.id] = normalized;
   }
   return next;
 }
@@ -297,7 +310,7 @@ export function shortcutOverrides(
 ): Partial<Record<ShortcutActionId, string>> {
   const out: Partial<Record<ShortcutActionId, string>> = {};
   for (const action of SHORTCUT_ACTIONS) {
-    if (!isListedShortcut(action.id)) continue;
+    if (!isEditableShortcut(action.id)) continue;
     const current = normalizeAccelerator(bindings[action.id]);
     const fallback = normalizeAccelerator(defaults[action.id]);
     if (current && current !== fallback) out[action.id] = current;
