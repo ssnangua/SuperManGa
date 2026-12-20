@@ -428,33 +428,43 @@ const HISTORY_ROW_CHROME_PX = 44;
 const HISTORY_MENU_BORDER_PX = 2;
 const HISTORY_MENU_MIN_PX = 100;
 
-let historyMeasureEl: HTMLSpanElement | null = null;
+let historyMeasureCtx: CanvasRenderingContext2D | null = null;
 
-function measureHistoryText(text: string) {
-  if (typeof document === "undefined") return text.length * 8;
-  if (!historyMeasureEl) {
-    historyMeasureEl = document.createElement("span");
-    historyMeasureEl.setAttribute("aria-hidden", "true");
-    historyMeasureEl.style.cssText =
-      "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;font-size:13px;line-height:18px;pointer-events:none;";
-    document.body.appendChild(historyMeasureEl);
+function historyMeasureContext() {
+  if (typeof document === "undefined") return null;
+  if (!historyMeasureCtx) {
+    historyMeasureCtx = document.createElement("canvas").getContext("2d");
   }
-  historyMeasureEl.style.fontFamily = getComputedStyle(document.body).fontFamily;
-  historyMeasureEl.textContent = text;
-  return historyMeasureEl.offsetWidth;
+  if (!historyMeasureCtx) return null;
+  const family = getComputedStyle(document.body).fontFamily;
+  historyMeasureCtx.font = `400 13px ${family}`;
+  return historyMeasureCtx;
 }
 
-const historyMenuWidthPx = computed(() => {
+function measureHistoryText(text: string, ctx: CanvasRenderingContext2D | null) {
+  if (!ctx) return text.length * 8;
+  return ctx.measureText(text).width;
+}
+
+/** Longest history label width. Independent of list height so resize does not remeasure names. */
+const historyNameWidthPx = computed(() => {
+  const ctx = historyMeasureContext();
+  if (history.value.length === 0) return measureHistoryText(t("historyEmpty"), ctx);
   let textW = 0;
+  for (const item of history.value) {
+    textW = Math.max(textW, measureHistoryText(fileName(item), ctx));
+  }
+  return textW;
+});
+
+const historyMenuWidthPx = computed(() => {
+  const textW = historyNameWidthPx.value;
   if (history.value.length === 0) {
-    textW = measureHistoryText(t("historyEmpty"));
     return Math.max(HISTORY_MENU_MIN_PX, Math.ceil(textW + 24 + HISTORY_MENU_BORDER_PX));
   }
-  for (const item of history.value) {
-    textW = Math.max(textW, measureHistoryText(fileName(item)));
-  }
+  const ctx = historyMeasureContext();
   const rowsW = textW + HISTORY_ROW_CHROME_PX + HISTORY_MENU_BORDER_PX;
-  const clearW = measureHistoryText(t("clearHistory")) + 24 + HISTORY_MENU_BORDER_PX;
+  const clearW = measureHistoryText(t("clearHistory"), ctx) + 24 + HISTORY_MENU_BORDER_PX;
   const listH = history.value.length * HISTORY_ROW_STRIDE + HISTORY_LIST_PAD_Y;
   const scrollW = listH > historyListMaxHeight.value ? 15 : 0;
   return Math.max(HISTORY_MENU_MIN_PX, Math.ceil(Math.max(rowsW, clearW) + scrollW));
@@ -755,8 +765,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onPointerDown);
   window.removeEventListener("resize", clampMenus);
   window.removeEventListener("blur", closeMenus);
-  historyMeasureEl?.remove();
-  historyMeasureEl = null;
+  historyMeasureCtx = null;
 });
 </script>
 
