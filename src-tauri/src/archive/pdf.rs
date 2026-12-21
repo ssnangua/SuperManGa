@@ -1,9 +1,11 @@
 //! PDF support:
 //! - Path B1 (rasterize on): local/downloaded pdfium full-page rasterization.
 //! - Path B2 (rasterize off + pdfium): decrypt if needed, export embedded image
-//!   *files* only (jpg/png/gif/webp). No page rasterization fallback.
+//!   *files* only (jpg/png/gif/webp). Wrapper filters such as FlateDecode are
+//!   undone first so a Flate-wrapped JPEG still exports as the original file.
+//!   No page rasterization fallback.
 //! - Path A (rasterize off, unencrypted, no pdfium): lopdf page-order extract,
-//!   then byte-scrape if the page tree yields nothing.
+//!   then byte-scrape if the page tree yields nothing. Same wrapper-filter unwrap.
 //! Rasterize and encryption both require pdfium (download attempted when missing).
 //! Runtime download from GitHub is best-effort only (often blocked on some networks).
 
@@ -24,8 +26,9 @@ use super::names::tr;
 const MAX_EDGE: f32 = 4096.0;
 const PDFIUM_VERSION: &str = "chromium/8152";
 const MIN_IMAGE_BYTES: usize = 32;
-/// Cap decoded Path A image streams (decompression-bomb guard).
+/// Cap decoded image streams (decompression-bomb guard).
 const MAX_PATH_A_DECODE: usize = 64 * 1024 * 1024;
+const MAX_IMAGE_FILTERS: usize = 16;
 const MAX_FORM_DEPTH: usize = 32;
 
 pub enum PdfPlan {
@@ -494,7 +497,14 @@ fn image_object_file_bytes(img: &PdfPageImageObject<'_>) -> Option<(&'static str
     if raw.len() < MIN_IMAGE_BYTES {
         return None;
     }
-    sniff_image_ext(&raw).map(|ext| (ext, raw))
+    let filters: Vec<String> = img
+        .filters()
+        .iter()
+        .map(|filter| filter.name().to_string())
+        .collect();
+    let width = img.width().ok().map(i64::from);
+    let height = img.height().ok().map(i64::from);
+    recover_image_file(&raw, &filters, width, height)
 }
 
 fn sniff_image_ext(data: &[u8]) -> Option<&'static str> {
@@ -520,6 +530,314 @@ fn sniff_image_ext(data: &[u8]) -> Option<&'static str> {
         return Some("webp");
     }
     None
+}
+
+/// Export an embedded image file, undoing wrapper filters such as FlateDecode.
+/// Image codecs (`DCTDecode` and similar) are left in place so the payload stays a JPEG/PNG/GIF/WEBP file.
+fn recover_image_file(
+    raw: &[u8],
+    filters: &[String],
+    expect_w: Option<i64>,
+    expect_h: Option<i64>,
+) -> Option<(&'static str, Vec<u8>)> {
+    if raw.len() >= MIN_IMAGE_BYTES {
+        if let Some(ext) = sniff_image_ext(raw) {
+            return Some((ext, raw.to_vec()));
+        }
+    }
+    let wrapped = filters
+        .iter()
+        .any(|name| is_wrapper_filter(canonical_filter_name(name)));
+    // Search for a JPEG marker only after wrapper filters are undone. Compressed
+    // payloads can contain accidental `FF D8` bytes that are not image files.
+    if wrapped || filters.is_empty() {
+        if let Some(unwrapped) = unwrap_wrapper_filters(raw, filters) {
+            if let Some(file) = image_file_from_payload(&unwrapped, expect_w, expect_h) {
+                return Some(file);
+            }
+        }
+    }
+    if wrapped {
+        return None;
+    }
+    first_jpeg_in(raw, expect_w, expect_h)
+        .filter(|jpeg| jpeg.len() >= MIN_IMAGE_BYTES)
+        .map(|jpeg| ("jpg", jpeg))
+}
+
+fn image_file_from_payload(
+    data: &[u8],
+    expect_w: Option<i64>,
+    expect_h: Option<i64>,
+) -> Option<(&'static str, Vec<u8>)> {
+    if data.len() < MIN_IMAGE_BYTES {
+        return None;
+    }
+    if let Some(ext) = sniff_image_ext(data) {
+        return Some((ext, data.to_vec()));
+    }
+    first_jpeg_in(data, expect_w, expect_h)
+        .filter(|jpeg| jpeg.len() >= MIN_IMAGE_BYTES)
+        .map(|jpeg| ("jpg", jpeg))
+}
+
+fn unwrap_wrapper_filters(raw: &[u8], filters: &[String]) -> Option<Vec<u8>> {
+    if filters.len() > MAX_IMAGE_FILTERS {
+        return None;
+    }
+    if filters.is_empty() {
+        return inflate_pdf_flate(raw);
+    }
+    let mut current = raw.to_vec();
+    let mut applied = false;
+    for filter in filters {
+        let name = canonical_filter_name(filter);
+        if is_image_codec_filter(name) {
+            break;
+        }
+        current = apply_wrapper_filter(name, &current)?;
+        applied = true;
+        if current.len() > MAX_PATH_A_DECODE {
+            return None;
+        }
+    }
+    if applied {
+        Some(current)
+    } else {
+        inflate_pdf_flate(raw)
+    }
+}
+
+fn canonical_filter_name(name: &str) -> &str {
+    match name.trim().trim_start_matches('/') {
+        "Fl" => "FlateDecode",
+        "DCT" => "DCTDecode",
+        "A85" => "ASCII85Decode",
+        "AHx" => "ASCIIHexDecode",
+        "LZW" => "LZWDecode",
+        "RL" => "RunLengthDecode",
+        "CCF" => "CCITTFaxDecode",
+        other => other,
+    }
+}
+
+fn is_image_codec_filter(name: &str) -> bool {
+    matches!(
+        name,
+        "DCTDecode" | "JPXDecode" | "CCITTFaxDecode" | "JBIG2Decode"
+    )
+}
+
+fn is_wrapper_filter(name: &str) -> bool {
+    matches!(
+        name,
+        "FlateDecode"
+            | "LZWDecode"
+            | "ASCII85Decode"
+            | "ASCIIHexDecode"
+            | "RunLengthDecode"
+            | "BrotliDecode"
+    )
+}
+
+fn apply_wrapper_filter(name: &str, input: &[u8]) -> Option<Vec<u8>> {
+    match name {
+        "FlateDecode" => inflate_pdf_flate(input),
+        "ASCII85Decode" => decode_ascii85(input),
+        "ASCIIHexDecode" => decode_ascii_hex(input),
+        "RunLengthDecode" => decode_run_length(input),
+        _ => None,
+    }
+}
+
+fn inflate_pdf_flate(input: &[u8]) -> Option<Vec<u8>> {
+    if input.is_empty() {
+        return None;
+    }
+    let mut output = Vec::new();
+    let zlib_ok = read_capped(
+        flate2::read::ZlibDecoder::new(input),
+        &mut output,
+        MAX_PATH_A_DECODE,
+    )
+    .is_ok();
+    if zlib_ok && !output.is_empty() && output.len() <= MAX_PATH_A_DECODE {
+        return Some(output);
+    }
+    if input.len() <= 2 {
+        return None;
+    }
+    output.clear();
+    read_capped(
+        flate2::read::DeflateDecoder::new(&input[2..]),
+        &mut output,
+        MAX_PATH_A_DECODE,
+    )
+    .ok()?;
+    if output.is_empty() || output.len() > MAX_PATH_A_DECODE {
+        return None;
+    }
+    Some(output)
+}
+
+fn read_capped<R: Read>(reader: R, output: &mut Vec<u8>, limit: usize) -> std::io::Result<()> {
+    reader
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(output)
+        .map(|_| ())
+}
+
+fn decode_ascii_hex(input: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut high: Option<u8> = None;
+    for &byte in input {
+        if byte == b'>' {
+            break;
+        }
+        if byte.is_ascii_whitespace() {
+            continue;
+        }
+        let nibble = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => return None,
+        };
+        if let Some(prev) = high.take() {
+            output.push((prev << 4) | nibble);
+        } else {
+            high = Some(nibble);
+        }
+        if output.len() > MAX_PATH_A_DECODE {
+            return None;
+        }
+    }
+    if let Some(prev) = high {
+        output.push(prev << 4);
+    }
+    Some(output)
+}
+
+fn decode_ascii85(input: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut buffer: u32 = 0;
+    let mut count = 0u8;
+    let body = if input.len() >= 2 && &input[input.len() - 2..] == b"~>" {
+        &input[..input.len() - 2]
+    } else {
+        input
+    };
+    for &ch in body {
+        if ch.is_ascii_whitespace() {
+            continue;
+        }
+        if ch == b'z' {
+            if count != 0 {
+                return None;
+            }
+            output.extend_from_slice(&[0, 0, 0, 0]);
+        } else if (b'!'..=b'u').contains(&ch) {
+            buffer = buffer
+                .checked_mul(85)?
+                .checked_add(u32::from(ch - b'!'))?;
+            count += 1;
+            if count == 5 {
+                output.extend_from_slice(&buffer.to_be_bytes());
+                buffer = 0;
+                count = 0;
+            }
+        } else {
+            return None;
+        }
+        if output.len() > MAX_PATH_A_DECODE {
+            return None;
+        }
+    }
+    if count > 0 {
+        for _ in count..5 {
+            buffer = buffer.checked_mul(85)?.checked_add(84)?;
+        }
+        let bytes = buffer.to_be_bytes();
+        output.extend_from_slice(&bytes[..(count as usize - 1)]);
+    }
+    if output.len() > MAX_PATH_A_DECODE {
+        return None;
+    }
+    Some(output)
+}
+
+fn decode_run_length(input: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        let marker = input[i];
+        i += 1;
+        if marker == 128 {
+            break;
+        }
+        if marker < 128 {
+            let count = marker as usize + 1;
+            if i + count > input.len() {
+                return None;
+            }
+            output.extend_from_slice(&input[i..i + count]);
+            i += count;
+        } else {
+            if i >= input.len() {
+                return None;
+            }
+            let count = 257 - marker as usize;
+            output.extend(std::iter::repeat(input[i]).take(count));
+            i += 1;
+        }
+        if output.len() > MAX_PATH_A_DECODE {
+            return None;
+        }
+    }
+    Some(output)
+}
+
+fn recover_scraped_image(
+    dict: &[u8],
+    payload: &[u8],
+    expect_w: Option<i64>,
+    expect_h: Option<i64>,
+) -> Option<(&'static str, Vec<u8>)> {
+    let filters = scrape_dict_filters(dict);
+    recover_image_file(payload, &filters, expect_w, expect_h)
+}
+
+fn scrape_dict_filters(dict: &[u8]) -> Vec<String> {
+    let Some(rel) = find_bytes(dict, b"/Filter") else {
+        return Vec::new();
+    };
+    let rest = skip_ws(&dict[rel + b"/Filter".len()..]);
+    if rest.starts_with(b"[") {
+        let end = find_bytes(rest, b"]").unwrap_or(rest.len());
+        return scrape_filter_names(&rest[..end]);
+    }
+    scrape_filter_names(rest)
+}
+
+fn scrape_filter_names(data: &[u8]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] != b'/' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let start = i;
+        while i < data.len() && !data[i].is_ascii_whitespace() && data[i] != b'/' && data[i] != b']'
+        {
+            i += 1;
+        }
+        if i > start {
+            names.push(String::from_utf8_lossy(&data[start..i]).into_owned());
+        }
+    }
+    names
 }
 
 fn render_pages_inner(
@@ -999,28 +1317,21 @@ fn push_xobject_id(
 fn stream_image_file_bytes(stream: &Stream) -> Option<(&'static str, Vec<u8>)> {
     let expect_w = stream.dict.get(b"Width").ok().and_then(|o| o.as_i64().ok());
     let expect_h = stream.dict.get(b"Height").ok().and_then(|o| o.as_i64().ok());
-    // DCTDecode payloads are already JPEG file bytes — sniff raw first.
-    if let Some(ext) = sniff_image_ext(&stream.content) {
-        if stream.content.len() >= MIN_IMAGE_BYTES {
-            return Some((ext, stream.content.clone()));
-        }
+    let filters: Vec<String> = stream
+        .filters()
+        .ok()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect();
+    if let Some(file) = recover_image_file(&stream.content, &filters, expect_w, expect_h) {
+        return Some(file);
     }
-    if let Some(jpeg) = first_jpeg_in(&stream.content, expect_w, expect_h) {
-        if jpeg.len() >= MIN_IMAGE_BYTES {
-            return Some(("jpg", jpeg));
-        }
-    }
+    // Streams whose remaining filters lopdf can fully decode (e.g. LZW, predictors).
     let decoded = stream
         .decompressed_content_with_limit(MAX_PATH_A_DECODE)
         .ok()?;
-    if let Some(ext) = sniff_image_ext(&decoded) {
-        if decoded.len() >= MIN_IMAGE_BYTES {
-            return Some((ext, decoded));
-        }
-    }
-    first_jpeg_in(&decoded, expect_w, expect_h)
-        .filter(|jpeg| jpeg.len() >= MIN_IMAGE_BYTES)
-        .map(|jpeg| ("jpg", jpeg))
+    image_file_from_payload(&decoded, expect_w, expect_h)
 }
 
 fn extract_embedded_images_bytescrape(path: &Path) -> Result<Vec<EmbeddedImage>, String> {
@@ -1102,17 +1413,9 @@ fn extract_image_file_streams(data: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
             continue;
         }
         let payload = &stream_body[..length];
-        if find_bytes(dict, b"/DCTDecode").is_some() {
-            if let Some(jpeg) = first_jpeg_in(payload, expect_w, expect_h) {
-                if jpeg.len() >= 1024 {
-                    out.push(("jpg", jpeg));
-                }
-            }
-            continue;
-        }
-        if let Some(ext) = sniff_image_ext(payload) {
-            if payload.len() >= 1024 {
-                out.push((ext, payload.to_vec()));
+        if let Some((ext, bytes)) = recover_scraped_image(dict, payload, expect_w, expect_h) {
+            if bytes.len() >= 1024 {
+                out.push((ext, bytes));
             }
         }
     }
@@ -1262,4 +1565,100 @@ fn extract_jpeg_blobs(data: &[u8]) -> Vec<Vec<u8>> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::{Dictionary, Object, Stream};
+    use std::io::Write;
+
+    fn sample_jpeg() -> Vec<u8> {
+        let rgb = image::RgbImage::from_fn(96, 64, |x, y| {
+            let n = x.wrapping_mul(73).wrapping_add(y.wrapping_mul(151));
+            image::Rgb([(n % 256) as u8, ((n / 3) % 256) as u8, ((n / 7) % 256) as u8])
+        });
+        let mut jpeg = Vec::new();
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
+        rgb.write_with_encoder(encoder).expect("encode jpeg");
+        jpeg
+    }
+
+    fn zlib_wrap(data: &[u8]) -> Vec<u8> {
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).expect("zlib write");
+        encoder.finish().expect("zlib finish")
+    }
+
+    #[test]
+    fn recover_plain_jpeg() {
+        let jpeg = sample_jpeg();
+        let (ext, bytes) =
+            recover_image_file(&jpeg, &["DCTDecode".into()], Some(96), Some(64)).unwrap();
+        assert_eq!(ext, "jpg");
+        assert_eq!(bytes, jpeg);
+    }
+
+    #[test]
+    fn recover_flate_wrapped_jpeg() {
+        let jpeg = sample_jpeg();
+        let wrapped = zlib_wrap(&jpeg);
+        assert!(sniff_image_ext(&wrapped).is_none());
+        let filters = vec!["FlateDecode".into(), "DCTDecode".into()];
+        assert!(wrapped.len() >= 1024);
+        let (ext, bytes) = recover_image_file(&wrapped, &filters, Some(96), Some(64)).unwrap();
+        assert_eq!(ext, "jpg");
+        assert_eq!(bytes, jpeg);
+    }
+
+    #[test]
+    fn recover_flate_wrapped_jpeg_without_filter_list() {
+        let jpeg = sample_jpeg();
+        let wrapped = zlib_wrap(&jpeg);
+        let (ext, bytes) = recover_image_file(&wrapped, &[], Some(96), Some(64)).unwrap();
+        assert_eq!(ext, "jpg");
+        assert_eq!(bytes, jpeg);
+    }
+
+    #[test]
+    fn lopdf_stream_flate_wrapped_jpeg() {
+        let jpeg = sample_jpeg();
+        let wrapped = zlib_wrap(&jpeg);
+        let mut dict = Dictionary::new();
+        dict.set("Type", "XObject");
+        dict.set("Subtype", "Image");
+        dict.set("Width", 96);
+        dict.set("Height", 64);
+        dict.set(
+            "Filter",
+            vec![
+                Object::Name(b"FlateDecode".to_vec()),
+                Object::Name(b"DCTDecode".to_vec()),
+            ],
+        );
+        let stream = Stream::new(dict, wrapped);
+        assert!(
+            stream
+                .decompressed_content_with_limit(MAX_PATH_A_DECODE)
+                .is_err(),
+            "lopdf stops at DCTDecode"
+        );
+        let (ext, bytes) = stream_image_file_bytes(&stream).unwrap();
+        assert_eq!(ext, "jpg");
+        assert_eq!(bytes, jpeg);
+    }
+
+    #[test]
+    fn scrape_flate_wrapped_jpeg_dict() {
+        let dict = b"<< /Subtype /Image /Width 96 /Height 64 /Filter [/FlateDecode /DCTDecode] >>";
+        let names = scrape_dict_filters(dict);
+        assert_eq!(names, vec!["FlateDecode", "DCTDecode"]);
+        let jpeg = sample_jpeg();
+        let wrapped = zlib_wrap(&jpeg);
+        let (ext, bytes) = recover_scraped_image(dict, &wrapped, Some(96), Some(64)).unwrap();
+        assert_eq!(ext, "jpg");
+        assert_eq!(bytes, jpeg);
+    }
+
 }

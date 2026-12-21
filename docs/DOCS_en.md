@@ -709,6 +709,8 @@ UnRAR’s license terms are separate from this project’s code and must not be 
   - **Rasterize on**: full-page rasterize (cache key `pdf-r`) ← “Path B1”
   - **Rasterize off**: export embedded images (cache key `pdf-i`) ← “Path B2”
 
+When rasterize is off, image streams wrapped by filters such as `FlateDecode` (for example `[/FlateDecode /DCTDecode]`) are unwrapped first, then the original jpg / png / gif / webp file is exported.
+
 **Rasterize and encryption both require pdfium** — if download fails, error out; do not silently fall back to Path A scrape (Path A only when pdfium is missing, the PDF is unencrypted, and rasterize is off).
 
 Cache keys are tagged `pdf-r` / `pdf-i`; toggling the setting purges the other mode’s cache and, if that PDF is open, cancels in-flight work and reopens with the new path.
