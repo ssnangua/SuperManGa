@@ -505,15 +505,69 @@ fn trim_image_bytes(data: &[u8]) -> Vec<u8> {
     data.to_vec()
 }
 
+/// Walk JPEG markers so an embedded thumbnail's EOI inside an APPn/COM segment
+/// is not mistaken for the end of the main image.
 fn find_jpeg_end(data: &[u8]) -> Option<usize> {
-    let mut i = 2;
-    while i + 1 < data.len() {
-        if data[i] == 0xFF && data[i + 1] == 0xD9 {
-            return Some(i + 2);
-        }
-        i += 1;
+    if data.len() < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+        return None;
     }
-    None
+    let mut i = 2usize;
+    loop {
+        while i < data.len() && data[i] != 0xFF {
+            i += 1;
+        }
+        while i < data.len() && data[i] == 0xFF {
+            i += 1;
+        }
+        if i >= data.len() {
+            return None;
+        }
+        let marker = data[i];
+        i += 1;
+        match marker {
+            0x00 | 0x01 | 0xD8 | 0xD0..=0xD7 => continue,
+            0xD9 => return Some(i),
+            0xDA => {
+                if i + 2 > data.len() {
+                    return None;
+                }
+                let seglen = u16::from_be_bytes([data[i], data[i + 1]]) as usize;
+                if seglen < 2 || i + seglen > data.len() {
+                    return None;
+                }
+                i += seglen;
+                loop {
+                    if i + 1 >= data.len() {
+                        return None;
+                    }
+                    if data[i] != 0xFF {
+                        i += 1;
+                        continue;
+                    }
+                    let next = data[i + 1];
+                    if next == 0x00 || (0xD0..=0xD7).contains(&next) {
+                        i += 2;
+                        continue;
+                    }
+                    if next == 0xFF {
+                        i += 1;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            _ => {
+                if i + 2 > data.len() {
+                    return None;
+                }
+                let seglen = u16::from_be_bytes([data[i], data[i + 1]]) as usize;
+                if seglen < 2 || i + seglen > data.len() {
+                    return None;
+                }
+                i += seglen;
+            }
+        }
+    }
 }
 
 fn find_png_end(data: &[u8]) -> Option<usize> {
@@ -540,6 +594,44 @@ mod tests {
     fn detects_jpeg_magic() {
         assert_eq!(detect_image(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
         assert_eq!(detect_image(b"not-image"), None);
+    }
+
+    #[test]
+    fn jpeg_end_keeps_image_after_embedded_thumbnail() {
+        let jpeg = jpeg_with_embedded_thumbnail();
+        assert!(jpeg.len() >= 64);
+        let naive = jpeg
+            .windows(2)
+            .position(|pair| pair == [0xFF, 0xD9])
+            .map(|at| at + 2)
+            .unwrap();
+        assert!(naive < jpeg.len() - 2);
+        assert_eq!(find_jpeg_end(&jpeg), Some(jpeg.len()));
+        let trimmed = trim_image_bytes(&jpeg);
+        assert_eq!(trimmed.len(), jpeg.len());
+        let mut padded = jpeg.clone();
+        padded.extend_from_slice(&[0, 0, 0]);
+        assert_eq!(trim_image_bytes(&padded).len(), jpeg.len());
+    }
+
+    fn jpeg_with_embedded_thumbnail() -> Vec<u8> {
+        let mut jpeg = vec![0xFF, 0xD8];
+        // APP1 payload contains a complete thumbnail JPEG, including its own EOI.
+        let thumb = [0xFF, 0xD8, 0xFF, 0xD9];
+        let seglen = (2 + thumb.len()) as u16;
+        jpeg.extend_from_slice(&[0xFF, 0xE1]);
+        jpeg.extend_from_slice(&seglen.to_be_bytes());
+        jpeg.extend_from_slice(&thumb);
+        // COM padding so the record is long enough to count as a page image.
+        let pad = vec![0x20; 48];
+        let com_len = (2 + pad.len()) as u16;
+        jpeg.extend_from_slice(&[0xFF, 0xFE]);
+        jpeg.extend_from_slice(&com_len.to_be_bytes());
+        jpeg.extend_from_slice(&pad);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00]);
+        jpeg.extend_from_slice(&[0x12, 0x34, 0x56, 0xFF, 0x00, 0x78]);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        jpeg
     }
 
     #[test]

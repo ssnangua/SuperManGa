@@ -27,7 +27,9 @@ import {
   scheduleRemember,
   settings,
   screenScale,
+  noteScrollOffsetPage,
   scrollOffset,
+  scrollOffsetForPage,
   scrollStepPx,
   scrollViewportPages,
   type FitMode,
@@ -213,6 +215,7 @@ function startOrRetargetGlide(to: number, page: number | null) {
   if (page != null) {
     programmatic = page;
     scrollOffset.value = 0;
+    noteScrollOffsetPage(page);
     settleGen += 1;
   } else {
     programmatic = null;
@@ -324,6 +327,7 @@ function publishOffset(top: number, index = indexAt(top + 1)) {
   const height = (prefix[index + 1] ?? start + 1) - start || 1;
   const fraction = (top - start) / height;
   scrollOffset.value = Math.min(1, Math.max(0, fraction));
+  noteScrollOffsetPage(index);
 }
 
 function absorbSizes(): boolean {
@@ -444,7 +448,7 @@ function stripStyle(index: number) {
 }
 
 onMounted(() => {
-  resumeOffset = props.resume > 0 ? props.resume : null;
+  resumeOffset = props.resume > 0 && scrollOffsetForPage(props.index) > 0 ? props.resume : null;
   layout("jump");
   scroller.value?.addEventListener("wheel", onWheel, { passive: false });
   scroller.value?.addEventListener("pointerdown", haltProgrammatic);

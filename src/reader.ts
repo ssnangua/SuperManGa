@@ -1472,6 +1472,19 @@ export const pageSpins = reactive<Record<number, number>>({});
 export const pageSpinSnap = reactive<Record<number, boolean>>({});
 export const rotateGuide = ref(false);
 export const scrollOffset = ref(0);
+/** Logical page that `scrollOffset` was measured on. `-1` means the offset is unused. */
+let scrollOffsetPage = -1;
+
+/** Record which page the current in-page scroll fraction belongs to. */
+export function noteScrollOffsetPage(index: number) {
+  scrollOffsetPage = index;
+}
+
+/** In-page scroll fraction, only when it still belongs to `index`. */
+export function scrollOffsetForPage(index: number): number {
+  if (scrollOffsetPage !== index) return 0;
+  return clampOffset(scrollOffset.value);
+}
 
 /** Matches `.page-rotate { transition: transform 0.22s ease }`. */
 const SPIN_TRANSITION_MS = 220;
@@ -3500,6 +3513,7 @@ export async function openComic(path: string) {
         measureTotal.value = info.pages.length;
         scrollOffset.value = settings.readingMode === "scroll" ? offset : 0;
         setIndex(index, settings.readingMode === "scroll");
+        noteScrollOffsetPage(settings.readingMode === "scroll" ? pageIndex.value : -1);
         if (info.extracting) scheduleExtractPriority();
         await persistSettings();
         void refreshTranslationPrereqs();
@@ -3584,6 +3598,7 @@ export async function closeComic() {
   comic.value = null;
   pageIndex.value = 0;
   scrollOffset.value = 0;
+  noteScrollOffsetPage(-1);
   extracting.value = false;
   resetExtractProgress(0);
   measureInflight.clear();
@@ -4065,6 +4080,7 @@ export async function boot() {
     ([mode]) => {
       if (mode !== "scroll") {
         scrollOffset.value = 0;
+        noteScrollOffsetPage(-1);
         scrollViewportPages.value = [];
       }
       setIndex(pageIndex.value);
@@ -4329,7 +4345,7 @@ async function pollCurrentStamp() {
     lastStamp = stamp;
     reloadingCurrent = true;
     const index = pageIndex.value;
-    const offset = scrollOffset.value;
+    const offset = scrollOffsetForPage(index);
     const title = comic.value.title;
     history.value = [
       { path, index, offset, title, updatedAt: Date.now(), view: captureComicViewPrefs() },
@@ -4723,7 +4739,7 @@ async function upsertHistory(opts?: { force?: boolean }) {
     }
     return;
   }
-  const offset = settings.readingMode === "scroll" ? clampOffset(scrollOffset.value) : 0;
+  const offset = settings.readingMode === "scroll" ? scrollOffsetForPage(pageIndex.value) : 0;
   const view = captureComicViewPrefs();
   const item: HistoryItem = {
     path: comic.value.path,
@@ -4902,6 +4918,7 @@ async function loadDemo(): Promise<boolean> {
   };
   pageIndex.value = 0;
   scrollOffset.value = 0;
+  noteScrollOffsetPage(-1);
   void syncTitle();
   return true;
 }

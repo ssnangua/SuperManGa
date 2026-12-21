@@ -402,7 +402,7 @@ On book switch / close: Rust `open_path` cancels the previous archive backend; t
 |---|---|
 | `single` | One page at a time |
 | `double` | Two-page spread; LTR / RTL; fit width / height / page. **Show cover alone** (`isolateCover`): turning it on also switches to double if needed |
-| `scroll` | Continuous vertical webtoon; mount images near the viewport; Up/Down scroll by configured step |
+| `scroll` | Continuous vertical webtoon; mount images near the viewport; Up/Down scroll by configured step. Opening the thumbnails view unmounts the reader canvas. Closing thumbnails on the same page restores the previous in-page scroll position. Choosing another page in thumbnails, or jumping to another page with a shortcut or the side panel and then returning to reading, aligns the viewport top with the new page top |
 | `splitDoublePages` | **Split into two pages**: splits each image in half by reading direction and recombines them in double-page mode |
 
 Play / Stop defaults to `P`. `PageDown` goes to the next page. The fixed `Space` key matches a left click on the stage: it advances one screen while the view can still scroll, otherwise it turns the page. In the shortcuts list, `Space` is labeled Next Page / Next Screen and cannot be remapped.
