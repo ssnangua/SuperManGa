@@ -452,6 +452,12 @@ fn extract_pdfium_images_inner(
             job.begin_page(index);
             let rel = format!("img-{:05}.{ext}", index + 1);
             let (dest, name) = job.destination(index, &rel);
+            if let Some(parent) = dest.parent() {
+                if let Err(dir_err) = fs::create_dir_all(parent) {
+                    err = Some(dir_err.to_string());
+                    return;
+                }
+            }
             if let Err(write_err) = fs::write(&dest, &bytes) {
                 err = Some(write_err.to_string());
                 return;
@@ -879,6 +885,9 @@ fn render_pages_inner(
             .as_image();
         let original = format!("page-{index:05}.jpg");
         let (dest, name) = job.destination(index, &original);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
         save_jpeg(&image, &dest)?;
         files[index] = Some(name);
         job.mark_written(index, dest);

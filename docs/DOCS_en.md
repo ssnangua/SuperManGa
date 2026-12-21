@@ -353,7 +353,7 @@ flowchart LR
 
 ### A) Open-comic flow
 
-UI invokes `open_path` → Rust picks a backend by extension → lists pages → optionally extracts / rasterizes in the background → frontend loads images via `protocol_origin` + page index. Dimensions may be filled later with `start_measure`.
+UI invokes `open_path` → Rust picks a backend by extension → lists pages → optionally extracts / rasterizes in the background → frontend loads images via `protocol_origin` + page index. Dimensions may be filled later with `start_measure`. For RAR / CBR / solid 7z / PDF / extract-backed MOBI, a complete valid `comic-cache/` opens from the manifest paths and cached pages.
 
 ```mermaid
 sequenceDiagram
@@ -367,7 +367,10 @@ sequenceDiagram
   CMD->>ARC: detect format and open
   alt Folder / ZIP / CBZ / EPUB (streamable)
     ARC-->>CMD: pages + Backend::Files|Zip|…
-  else RAR / CBR / 7z / PDF / some formats
+  else RAR / CBR / 7z / PDF / some formats with a valid cache
+    ARC->>CACHE: read manifest and cached pages
+    ARC-->>CMD: pages + Backend::Files
+  else RAR / CBR / 7z / PDF / some formats without a valid cache
     ARC->>CACHE: extract or render into cache
     ARC-->>CMD: pages + extracting=true + CacheBackend
   end
@@ -383,7 +386,7 @@ sequenceDiagram
   end
 ```
 
-**Openable:** folders; `.zip` / `.cbz`; `.rar` / `.cbr`; solid `.7z`; `.epub`; `.pdf`; DRM-free `.mobi` / `.azw3` / `.azw` (no KFX). RAR/CBR/7z/PDF extract or render into cache with progress; ready pages can be viewed early.
+**Openable:** folders; `.zip` / `.cbz`; `.rar` / `.cbr`; solid `.7z`; `.epub`; `.pdf`; DRM-free `.mobi` / `.azw3` / `.azw` (no KFX). RAR/CBR/7z/PDF extract or render into cache with progress; ready pages can be viewed early. `comic-cache/{name}-{hash}/` keeps archive-relative paths and folder structure when possible (same on-disk naming as convert-to-CBZ); unsafe or colliding paths fall back to numbered names. `manifest.json` stores `version` (currently `1`), `complete`, and page-ordered `files`. A mismatched version, incomplete flag, or missing page marks the cache invalid and triggers a fresh extract.
 
 On book switch / close: Rust `open_path` cancels the previous archive backend; the frontend `releaseReaderSessionResources()` clears the resample LRU, page-source ImageBitmaps, magnifier frames, neural queue/memory cache, and cancels OCR (so opening many books in a row does not balloon WebView memory into a crash).
 
@@ -427,9 +430,9 @@ Distinct from **bookshelf** host: **bookDir** is the in-reader **sibling-directo
 | Item | Detail |
 |---|---|
 | Entry | Toolbar button / shortcut `D` (shortcut id `bookDir`); mutually exclusive with thumbnails |
-| State | `reader.ts`: `bookDirOpen`, `bookDirPath`, `bookDirHasCurrent`, `bookDirLocateRequest`, `bookDirCoverPickActive` |
+| State | `reader.ts`: `bookDirOpen`, `bookDirPath`, `bookDirHasCurrent`, `bookDirLocateRequest`, `bookDirCoverPickActive`, `bookDirCoverPickOpening` |
 | Frontend | [`BookDirView.vue`](../src/components/BookDirView.vue), [`lib/bookDir.ts`](../src/lib/bookDir.ts), page grid [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) |
-| Backend | [`book_dir.rs`](../src-tauri/src/book_dir.rs): `list_book_dir`, `peek_book_cover`, `list_book_cover_pages`, `begin_book_cover_pick`, `peek_book_cover_page`, `set_book_cover_page`, `end_book_cover_pick`, `file_type_icon` |
+| Backend | [`book_dir.rs`](../src-tauri/src/book_dir.rs): `list_book_dir`, `peek_book_cover`, `list_book_cover_pages`, `book_cover_pick_needs_extract`, `begin_book_cover_pick`, `peek_book_cover_page`, `set_book_cover_page`, `end_book_cover_pick`, `file_type_icon` |
 | Protocol | `cover` (cover WebP / raw peek, cover-pick originals, extension type icons); keys like `covers/…`, `covers/pick/{index}`, `type-icons/…` |
 
 ```mermaid
@@ -449,8 +452,8 @@ flowchart TD
 Notes:
 
 - **Listing**: openable archives / ebooks / subfolders; breadcrumbs + back / forward / up; context menu open / enter / choose cover / reveal in file manager. **Choose cover** is disabled when the listing tile has no cover.
-- **Choose cover**: does not open a reader session or switch to the thumbnails view; breadcrumbs stay, and the right-hand toolbar keeps the Book Directory button highlighted. Left-hand tools switch to the thumbnails set (show page numbers, show names, thumbnail size) and read/write the page-thumbnail settings `thumbShowIndex` / `thumbShowName` / `thumbSize`. Cover pick has no current page, so **Locate current page** is hidden. The page list reuses [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) to show that comic’s original pages (CSS-scaled into the tiles). Clicking a page returns to the directory listing immediately and shows the cover-loading shimmer on that tile; the chosen original is encoded to the cover WebP in the background, then the new cover appears once it is on disk. Folder page lists follow `readSubfolder`. Extract-backed books read pages from `comic-cache/` when present, otherwise reuse the reader extract path to fill that cache. The picker does not write page images into the cover cache; the cover cache keeps one cover image per comic.
-- **Covers**: peek raw for a fast first paint; async WebP then `book-dir-cover-ready`; frontend keeps raw underneath and shows WebP as an overlay (same idea as `PageMedia`) before deleting raw so the cache does not bloat and the swap does not flash. Encrypted archives may try the password book (does not touch the reader session).
+- **Choose cover**: does not open a reader session or switch to the thumbnails view; breadcrumbs stay, and the right-hand toolbar keeps the Book Directory button highlighted. Left-hand tools switch to the thumbnails set (show page numbers, show names, thumbnail size) and read/write the page-thumbnail settings `thumbShowIndex` / `thumbShowName` / `thumbSize`. Cover pick has no current page, so **Locate current page** is hidden. Choosing cover enters the picker list immediately; if the book must be extracted/rasterized and `comic-cache/` is not complete, the **Opening** toast shows until extract finishes, then the page tiles appear. A complete comic cache supplies the page list from the page-ordered on-disk paths in `manifest.json`. The page list reuses [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) to show that comic’s original pages (CSS-scaled into the tiles). Clicking a page returns to the directory listing immediately and shows the cover-loading shimmer on that tile; the chosen original is encoded to the cover WebP in the background, then the new cover appears once it is on disk. Folder page lists follow `readSubfolder`. Extract-backed books read pages from `comic-cache/` when present, otherwise reuse the reader extract path to fill that cache. The picker does not write page images into the cover cache; the cover cache keeps one cover image per comic.
+- **Covers**: listing peeks extract only one image into `cover-cache/`; if that book already has a complete `comic-cache/`, page 0 is read from there. Listing covers never unpack the whole book into the comic cache. Opening a book or choosing a cover is what extracts every page into `comic-cache/`. Peek raw for a fast first paint; async WebP then `book-dir-cover-ready`; frontend keeps raw underneath and shows WebP as an overlay (same idea as `PageMedia`) before deleting raw so the cache does not bloat and the swap does not flash. Encrypted archives may try the password book (does not touch the reader session).
 - **Type icons**: cached per extension (plus a folder sentinel) under `type-icon-cache/`; full shell icons on Windows, best-effort elsewhere. After startup, idle time force-refreshes reader-supported extensions + folder (so icons track default-app association changes).
 - **Locate**: scroll to the current comic after listing; in minimalist / fullscreen the crumb bar floats and reveals with the menubar (`chromeTop`) so it is not covered.
 - **Thumb size / show name**: the directory listing stores `settings.bookDirThumbSize` and `bookDirThumbShowName` independently of page-thumbnail `thumbSize` / `thumbShowName` / `thumbShowIndex`. The cover-pick page list uses the page-thumbnail settings.
@@ -584,7 +587,7 @@ SuperManGaData/
 ├── history.json         # recent-open list (high churn; separate from prefs; per-comic view: mode / zoom / resample / color / OCR picks)
 ├── pdfium/              # Runtime-downloaded pdfium (if not bundled)
 ├── data/                # Runtime / upscale / detector / OCR packs + manifest.json
-├── comic-cache/         # Archive extract, ebook extract, PDF rasterize
+├── comic-cache/         # Archive extract, ebook extract, PDF rasterize (keeps relative paths; versioned manifest)
 ├── cover-cache/         # Book-directory cover peeks (WebP; brief .src.*)
 ├── type-icon-cache/     # Book-directory filetype / folder shell icons
 ├── upscaled-cache/      # Neural upscale image results
@@ -688,7 +691,7 @@ Translation target languages are not limited to UI locales (OCR / translation ma
 ### Format summary
 
 - Folders, `.zip`, `.cbz`, `.epub`: ready to page after open; EPUB pulls spine images (fixed-layout manga style); text-heavy EPUBs with almost no images report missing art.
-- `.rar`, `.cbr`, solid `.7z`, `.pdf`: extract / render into cache with progress.
+- `.rar`, `.cbr`, solid `.7z`, `.pdf`: extract / render into cache with progress. Cache dirs keep archive folders; a mismatched manifest version triggers a fresh extract. A complete valid cache opens the book from the cached pages.
 - `.mobi` / `.azw3` / `.azw`: DRM-free resource-region images; DRM is rejected explicitly. No KFX.
 
 Batch convert to `.cbz` is covered under [§4 H) Tools](#h-tools-batch-convert-to-cbz).

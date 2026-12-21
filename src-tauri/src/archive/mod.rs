@@ -448,6 +448,9 @@ fn open_pdf(
     // Drop the other mode's cache so a setting flip never reuses stale pages.
     cache::purge_key(&root, &cache::pdf_other_cache_key(path, rasterize));
     let key = cache::pdf_cache_key(path, rasterize);
+    if let Some(loaded) = load_from_cache(&app, path, &key)? {
+        return Ok(loaded);
+    }
     match pdf::plan_open(&app, path, locale, password.as_deref(), rasterize)? {
         pdf::PdfPlan::Pdfium { page_count, sizes } => {
             let rels = pdf::list_rels_for_pdfium(page_count);
@@ -474,6 +477,10 @@ fn open_pdf(
 }
 
 fn open_mobi(app: AppHandle, path: &Path, locale: &str, session_id: u64) -> Result<Loaded, String> {
+    let key = cache::cache_key(path);
+    if let Some(loaded) = load_from_cache(&app, path, &key)? {
+        return Ok(loaded);
+    }
     let listed = mobi::list(path, locale)?;
     if listed.can_random_read {
         return Ok(Loaded {
@@ -488,7 +495,6 @@ fn open_mobi(app: AppHandle, path: &Path, locale: &str, session_id: u64) -> Resu
     let archive_path = path.to_path_buf();
     let book = listed.book;
     let rels = listed.rels;
-    let key = cache::cache_key(path);
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
         mobi::extract(archive_path, book, &job);
     })
@@ -496,6 +502,38 @@ fn open_mobi(app: AppHandle, path: &Path, locale: &str, session_id: u64) -> Resu
 
 fn cache_root(app: &AppHandle) -> Result<PathBuf, String> {
     crate::app_cache::subdir(app, crate::app_cache::DIR_COMIC)
+}
+
+/// Reuse a complete comic-cache without listing or opening the original book.
+fn load_from_cache(app: &AppHandle, path: &Path, key: &str) -> Result<Option<Loaded>, String> {
+    let started = Instant::now();
+    let root = cache_root(app)?;
+    let Some(files) = cache::cached_files(&root, key) else {
+        return Ok(None);
+    };
+    let Some(names) = cache::cached_file_names(&root, key) else {
+        return Ok(None);
+    };
+    if files.len() != names.len() || files.is_empty() {
+        return Ok(None);
+    }
+    let count = files.len();
+    crate::app_log::info(
+        "archive",
+        format!(
+            "[open] archive-cache-hit pages={count} measure=deferred total={:.1}ms path={}",
+            started.elapsed().as_secs_f64() * 1000.0,
+            path.display()
+        ),
+    );
+    Ok(Some(Loaded {
+        root: path.to_path_buf(),
+        title: names::title_of(path),
+        pages: pages_of(&names, &[]),
+        backend: Arc::new(Backend::Files(files)),
+        extracting: false,
+        initial_index: None,
+    }))
 }
 
 fn start_cache(
@@ -533,7 +571,7 @@ fn start_cache(
         });
     }
     let cache = Arc::new(CacheBackend::new(rels.len()));
-    let job = ExtractJob::new(cache.clone(), app, session_id, rels.len(), &root, &key)?;
+    let job = ExtractJob::new(cache.clone(), app, session_id, &rels, &root, &key)?;
     let owner = crate::app_log::current_owner();
     std::thread::spawn(move || {
         if let Some(owner) = owner {
@@ -567,6 +605,10 @@ fn open_7z(
     session_id: u64,
     password: Option<&str>,
 ) -> Result<Loaded, String> {
+    let key = cache::cache_key(path);
+    if let Some(loaded) = load_from_cache(&app, path, &key)? {
+        return Ok(loaded);
+    }
     let (solid, encrypted, rels, originals) = sevenz::list(path, password)?;
     if rels.is_empty() {
         return Err(no_images(locale));
@@ -593,7 +635,6 @@ fn open_7z(
         });
     }
     let archive_path = path.to_path_buf();
-    let key = cache::cache_key(path);
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
         sevenz::extract(archive_path, originals, password, &job);
     })
@@ -606,6 +647,10 @@ fn open_rar(
     session_id: u64,
     password: Option<&str>,
 ) -> Result<Loaded, String> {
+    let key = cache::cache_key(path);
+    if let Some(loaded) = load_from_cache(&app, path, &key)? {
+        return Ok(loaded);
+    }
     let password_bytes = password.map(str::as_bytes);
     let (rels, encrypted) = rar::list(path, password_bytes)?;
     if rels.is_empty() {
@@ -620,7 +665,6 @@ fn open_rar(
     let archive_path = path.to_path_buf();
     let names = rels.clone();
     let password = password.map(str::to_owned);
-    let key = cache::cache_key(path);
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
         rar::extract(archive_path, names, password, &job);
     })

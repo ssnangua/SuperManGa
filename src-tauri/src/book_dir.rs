@@ -173,6 +173,30 @@ pub fn list_cover_pages(
         .collect())
 }
 
+/// True when cover pick must extract/rasterize the whole book into `comic-cache/`.
+pub fn cover_pick_needs_extract(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+    locale: &str,
+    pdf_rasterize: bool,
+) -> Result<bool, String> {
+    if !path.exists() {
+        return Err(names::tr(locale, "找不到该路径", "Path not found"));
+    }
+    if path.is_dir() {
+        return Ok(false);
+    }
+    let Some(key) = comic_cache_key_for(path, pdf_rasterize) else {
+        return Ok(false);
+    };
+    let root = comic_cache_root(app)?;
+    if comic_cache::cached_files(&root, &key).is_some() {
+        return Ok(false);
+    }
+    comic_cache_extract_needed(path, passwords, locale)
+}
+
 pub fn begin_cover_pick(
     app: &AppHandle,
     path: &Path,
@@ -314,11 +338,11 @@ fn ensure_cover_pick_source(
     let Some(key) = comic_cache_key_for(path, pdf_rasterize) else {
         return Ok(());
     };
-    if !comic_cache_extract_needed(path, passwords, locale)? {
-        return Ok(());
-    }
     let root = comic_cache_root(app)?;
     if comic_cache::cached_files(&root, &key).is_some() {
+        return Ok(());
+    }
+    if !comic_cache_extract_needed(path, passwords, locale)? {
         return Ok(());
     }
     if comic_cache::extract_in_progress(&root, &key) {
@@ -477,7 +501,43 @@ fn peek_cover_bytes(
     locale: &str,
     pdf_rasterize: bool,
 ) -> Result<Vec<u8>, String> {
-    read_cover_page_bytes(app, path, 0, passwords, locale, pdf_rasterize, false)
+    read_listing_cover_bytes(app, path, passwords, locale, pdf_rasterize)
+}
+
+/// Listing covers: reuse a complete comic-cache page when present, otherwise
+/// extract only the first image. Never fill `comic-cache/` with the whole book.
+fn read_listing_cover_bytes(
+    app: &AppHandle,
+    path: &Path,
+    passwords: &[String],
+    locale: &str,
+    pdf_rasterize: bool,
+) -> Result<Vec<u8>, String> {
+    if path.is_dir() {
+        return read_folder_cover_page(path, 0, locale, false);
+    }
+    let ext = names::extension_of(path);
+    if names::is_image_ext(&ext) {
+        return fs::read(path).map_err(|err| err.to_string());
+    }
+    if let Some(key) = comic_cache_key_for(path, pdf_rasterize) {
+        if let Some(bytes) = read_cached_comic_page(app, &key, 0)? {
+            return Ok(bytes);
+        }
+    }
+    read_direct_cover_page(app, path, 0, passwords, locale, pdf_rasterize)
+}
+
+fn cached_cover_page_names(
+    app: &AppHandle,
+    path: &Path,
+    pdf_rasterize: bool,
+) -> Result<Option<Vec<String>>, String> {
+    let Some(key) = comic_cache_key_for(path, pdf_rasterize) else {
+        return Ok(None);
+    };
+    let root = comic_cache_root(app)?;
+    Ok(comic_cache::cached_file_names(&root, &key))
 }
 
 fn list_cover_page_names(
@@ -502,6 +562,9 @@ fn list_cover_page_names(
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| "image".into());
         return Ok(vec![name]);
+    }
+    if let Some(names) = cached_cover_page_names(app, path, pdf_rasterize)? {
+        return Ok(names);
     }
     let kind = archive::sniff_archive_kind(path);
     match ext.as_str() {
@@ -573,6 +636,7 @@ fn read_cached_comic_page(app: &AppHandle, key: &str, index: usize) -> Result<Op
 }
 
 /// Prefer comic-cache pages for extract-backed books. Fill the cache when missing.
+/// Used by cover pick (and as a reuse path). Listing covers must not call this.
 /// Returns `Ok(None)` when this book is random-read, cache fill is busy, or the type
 /// does not keep an extract cache (non-solid 7z / random-read MOBI).
 fn read_comic_cache_page(
@@ -586,11 +650,11 @@ fn read_comic_cache_page(
     let Some(key) = comic_cache_key_for(path, pdf_rasterize) else {
         return Ok(None);
     };
-    if !comic_cache_extract_needed(path, passwords, locale)? {
-        return Ok(None);
-    }
     if let Some(bytes) = read_cached_comic_page(app, &key, index)? {
         return Ok(Some(bytes));
+    }
+    if !comic_cache_extract_needed(path, passwords, locale)? {
+        return Ok(None);
     }
     let root = comic_cache_root(app)?;
     if comic_cache::extract_in_progress(&root, &key) {
@@ -653,17 +717,19 @@ fn fill_comic_cache(
         let password = resolve_pdf_password(app, path, passwords, locale)?;
         match pdf::plan_open(app, path, locale, password.as_deref(), pdf_rasterize)? {
             pdf::PdfPlan::Pdfium { page_count, .. } => {
-                let job = CoverCacheJob::new(app.clone(), &root, key, page_count)?;
+                let originals = pdf::list_rels_for_pdfium(page_count);
+                let job = CoverCacheJob::new(app.clone(), &root, key, &originals)?;
                 pdf::render_pages(path.to_path_buf(), page_count, password, &job);
                 job.finish_error()?;
             }
             pdf::PdfPlan::PdfiumImages { rels } => {
-                let job = CoverCacheJob::new(app.clone(), &root, key, rels.len())?;
+                let job = CoverCacheJob::new(app.clone(), &root, key, &rels)?;
                 pdf::extract_pdfium_images(path.to_path_buf(), password, &job);
                 job.finish_error()?;
             }
             pdf::PdfPlan::Embedded { images } => {
-                let job = CoverCacheJob::new(app.clone(), &root, key, images.len())?;
+                let originals: Vec<String> = images.iter().map(|image| image.rel.clone()).collect();
+                let job = CoverCacheJob::new(app.clone(), &root, key, &originals)?;
                 pdf::write_embedded(images, &job);
                 job.finish_error()?;
             }
@@ -673,24 +739,20 @@ fn fill_comic_cache(
             && !matches!(kind, archive::ArchiveKind::Zip | archive::ArchiveKind::SevenZ))
     {
         let (rels, password) = rar_list_with_password(path, passwords)?;
-        let job = CoverCacheJob::new(app.clone(), &root, key, rels.len())?;
+        let job = CoverCacheJob::new(app.clone(), &root, key, &rels)?;
         rar::extract(path.to_path_buf(), rels, password, &job);
         job.finish_error()?;
     } else if kind == archive::ArchiveKind::SevenZ
         || (ext == "7z" && !matches!(kind, archive::ArchiveKind::Zip | archive::ArchiveKind::Rar))
     {
         let (_solid, _enc, rels, originals, password) = sevenz_list_with_password(path, passwords)?;
-        let count = if rels.is_empty() {
-            originals.len()
-        } else {
-            rels.len()
-        };
-        let job = CoverCacheJob::new(app.clone(), &root, key, count)?;
+        let planned = if rels.is_empty() { &originals } else { &rels };
+        let job = CoverCacheJob::new(app.clone(), &root, key, planned)?;
         sevenz::extract(path.to_path_buf(), originals, password, &job);
         job.finish_error()?;
     } else if matches!(ext.as_str(), "mobi" | "azw3" | "azw") {
         let listed = mobi::list(path, locale)?;
-        let job = CoverCacheJob::new(app.clone(), &root, key, listed.rels.len())?;
+        let job = CoverCacheJob::new(app.clone(), &root, key, &listed.rels)?;
         mobi::extract(path.to_path_buf(), listed.book, &job);
         job.finish_error()?;
     } else {
@@ -772,12 +834,14 @@ struct CoverCacheJob {
     cache: Arc<comic_cache::CacheBackend>,
     work_dir: PathBuf,
     final_dir: PathBuf,
+    names: Vec<String>,
     cancelled: AtomicBool,
     error: Mutex<Option<String>>,
 }
 
 impl CoverCacheJob {
-    fn new(app: AppHandle, cache_root: &Path, key: &str, count: usize) -> Result<Self, String> {
+    fn new(app: AppHandle, cache_root: &Path, key: &str, originals: &[String]) -> Result<Self, String> {
+        let count = originals.len();
         let work_dir = cache_root.join(format!("{key}-{COVER_PICK_WORK_SUFFIX}"));
         let final_dir = cache_root.join(key);
         if work_dir.exists() {
@@ -790,6 +854,7 @@ impl CoverCacheJob {
             cache: Arc::new(comic_cache::CacheBackend::new(count)),
             work_dir,
             final_dir,
+            names: names::plan_extract_names(originals),
             cancelled: AtomicBool::new(false),
             error: Mutex::new(None),
         })
@@ -821,8 +886,10 @@ impl ExtractSink for CoverCacheJob {
     }
 
     fn destination(&self, index: usize, original: &str) -> (PathBuf, String) {
-        let name = crate::archive::names::cache_filename(index, original);
-        (self.work_dir.join(&name), name)
+        let name = self.names.get(index).cloned().unwrap_or_else(|| {
+            names::plan_extract_names(&[original.to_string()]).remove(0)
+        });
+        (names::join_extract_path(&self.work_dir, &name), name)
     }
 
     fn mark_written(&self, index: usize, path: PathBuf) {
@@ -884,6 +951,18 @@ fn read_cover_page_bytes(
     )? {
         return Ok(bytes);
     }
+    read_direct_cover_page(app, path, index, passwords, locale, pdf_rasterize)
+}
+
+fn read_direct_cover_page(
+    app: &AppHandle,
+    path: &Path,
+    index: usize,
+    passwords: &[String],
+    locale: &str,
+    pdf_rasterize: bool,
+) -> Result<Vec<u8>, String> {
+    let ext = names::extension_of(path);
     let kind = archive::sniff_archive_kind(path);
     match ext.as_str() {
         "zip" | "cbz" => match kind {

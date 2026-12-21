@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 use super::cache::{self, CacheBackend};
-use super::names::cache_filename;
+use super::names::{join_extract_path, plan_extract_names};
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +42,7 @@ pub struct ExtractJob {
     pub total: usize,
     pub work_dir: PathBuf,
     pub final_dir: PathBuf,
+    names: Vec<String>,
     done: AtomicUsize,
 }
 
@@ -50,10 +51,11 @@ impl ExtractJob {
         cache: Arc<CacheBackend>,
         app: AppHandle,
         session_id: u64,
-        total: usize,
+        originals: &[String],
         cache_root: &Path,
         key: &str,
     ) -> Result<Self, String> {
+        let total = originals.len();
         // Temp work dir stays isolated until publish renames it to `{key}/`.
         let work_dir = cache_root.join(format!("{key}-{session_id}"));
         let final_dir = cache_root.join(key);
@@ -69,6 +71,7 @@ impl ExtractJob {
             total,
             work_dir,
             final_dir,
+            names: plan_extract_names(originals),
             done: AtomicUsize::new(0),
         })
     }
@@ -115,8 +118,12 @@ impl ExtractSink for ExtractJob {
     }
 
     fn destination(&self, index: usize, original: &str) -> (PathBuf, String) {
-        let name = cache_filename(index, original);
-        (self.work_dir.join(&name), name)
+        let name = self
+            .names
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| plan_extract_names(&[original.to_string()]).remove(0));
+        (join_extract_path(&self.work_dir, &name), name)
     }
 
     fn mark_written(&self, index: usize, path: PathBuf) {

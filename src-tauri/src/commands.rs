@@ -485,6 +485,27 @@ pub async fn list_book_cover_pages(
 }
 
 #[tauri::command]
+pub async fn book_cover_pick_needs_extract(
+    app: AppHandle,
+    path: String,
+    passwords: Option<Vec<String>>,
+    locale: String,
+    pdf_rasterize: Option<bool>,
+) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::book_dir::cover_pick_needs_extract(
+            &app,
+            std::path::Path::new(&path),
+            passwords.as_deref().unwrap_or(&[]),
+            &locale,
+            pdf_rasterize.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
 pub async fn begin_book_cover_pick(
     app: AppHandle,
     path: String,

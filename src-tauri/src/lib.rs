@@ -178,6 +178,7 @@ pub fn run() {
             commands::list_book_dir,
             commands::peek_book_cover,
             commands::list_book_cover_pages,
+            commands::book_cover_pick_needs_extract,
             commands::begin_book_cover_pick,
             commands::peek_book_cover_page,
             commands::set_book_cover_page,

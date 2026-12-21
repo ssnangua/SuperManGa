@@ -201,18 +201,19 @@ fn convert_via_job_extract(
     source_key: &str,
     locale: &str,
     phase: &str,
-    total: usize,
+    originals: &[String],
     delete_source: bool,
     encrypt: Option<&str>,
     extract: impl FnOnce(&ConvertJob),
 ) -> Result<ConvertResult, String> {
+    let total = originals.len();
     let dest = target_cbz(path)?;
     if dest.exists() {
         return Err(err_target_exists(locale));
     }
     let root = convert_root(app)?;
     let work_dir = unique_work_dir(&root)?;
-    let job = ConvertJob::new(app.clone(), source_key, phase, total, work_dir)?;
+    let job = ConvertJob::new(app.clone(), source_key, phase, originals, work_dir)?;
     emit_progress(app, source_key, phase, 0, total, None);
     extract(&job);
     if let Some(err) = job.take_error() {
@@ -261,7 +262,7 @@ fn convert_zip_encrypted(
     }
     let root = convert_root(app)?;
     let work_dir = unique_work_dir(&root)?;
-    let job = ConvertJob::new(app.clone(), source_key, "extracting", total, work_dir)?;
+    let job = ConvertJob::new(app.clone(), source_key, "extracting", &listed.rels, work_dir)?;
     write_pages_from_reader(app, source_key, &job, total, |index| {
         let bytes = book.read(index)?;
         let original = listed.rels[index].clone();
@@ -295,6 +296,7 @@ fn convert_rar(
         archive::rar::verify_password(path, &rels[0], password_bytes)?;
     }
     let names = rels.clone();
+    let extract_names = names.clone();
     let archive_path = path.to_path_buf();
     convert_via_job_extract(
         app,
@@ -302,11 +304,11 @@ fn convert_rar(
         source_key,
         locale,
         "unpacking",
-        names.len(),
+        &names,
         delete_source,
         encrypt,
         move |job| {
-            archive::rar::extract(archive_path, names, password_owned, job);
+            archive::rar::extract(archive_path, extract_names, password_owned, job);
         },
     )
 }
@@ -343,7 +345,7 @@ fn convert_7z(
         }
         let root = convert_root(app)?;
         let work_dir = unique_work_dir(&root)?;
-        let job = ConvertJob::new(app.clone(), source_key, "extracting", total, work_dir)?;
+        let job = ConvertJob::new(app.clone(), source_key, "extracting", &originals, work_dir)?;
         write_pages_from_reader(app, source_key, &job, total, |index| {
             let bytes = book.read(index)?;
             Ok((originals[index].clone(), bytes))
@@ -355,17 +357,18 @@ fn convert_7z(
     }
     let archive_path = path.to_path_buf();
     let password_owned = password.map(str::to_owned);
+    let extract_names = originals.clone();
     convert_via_job_extract(
         app,
         path,
         source_key,
         locale,
         "unpacking",
-        originals.len(),
+        &originals,
         delete_source,
         encrypt,
         move |job| {
-            archive::sevenz::extract(archive_path, originals, password_owned, job);
+            archive::sevenz::extract(archive_path, extract_names, password_owned, job);
         },
     )
 }
@@ -395,7 +398,8 @@ fn convert_pdf(
             let total = images.len();
             let root = convert_root(app)?;
             let work_dir = unique_work_dir(&root)?;
-            let job = ConvertJob::new(app.clone(), source_key, "extracting", total, work_dir)?;
+            let originals: Vec<String> = images.iter().map(|image| image.rel.clone()).collect();
+            let job = ConvertJob::new(app.clone(), source_key, "extracting", &originals, work_dir)?;
             emit_progress(app, source_key, "extracting", 0, total, None);
             archive::pdf::write_embedded(images, &job);
             if let Some(err) = job.take_error() {
@@ -409,13 +413,14 @@ fn convert_pdf(
         }
         archive::pdf::PdfPlan::Pdfium { page_count, .. } => {
             let phase = if rasterize { "rasterizing" } else { "extracting" };
+            let originals = archive::pdf::list_rels_for_pdfium(page_count);
             convert_via_job_extract(
                 app,
                 path,
                 source_key,
                 locale,
                 phase,
-                page_count,
+                &originals,
                 delete_source,
                 encrypt,
                 move |job| {
@@ -434,7 +439,7 @@ fn convert_pdf(
                 source_key,
                 locale,
                 "extracting",
-                total,
+                &rels,
                 delete_source,
                 encrypt,
                 move |job| {
@@ -464,7 +469,7 @@ fn convert_epub(
     }
     let root = convert_root(app)?;
     let work_dir = unique_work_dir(&root)?;
-    let job = ConvertJob::new(app.clone(), source_key, "extracting", total, work_dir)?;
+    let job = ConvertJob::new(app.clone(), source_key, "extracting", &rels, work_dir)?;
     write_pages_from_reader(app, source_key, &job, total, |index| {
         let bytes = book.read(index)?;
         Ok((rels[index].clone(), bytes))
@@ -496,7 +501,7 @@ fn convert_mobi(
     }
     let root = convert_root(app)?;
     let work_dir = unique_work_dir(&root)?;
-    let job = ConvertJob::new(app.clone(), source_key, "extracting", total, work_dir)?;
+    let job = ConvertJob::new(app.clone(), source_key, "extracting", &rels, work_dir)?;
     write_pages_from_reader(app, source_key, &job, total, |index| {
         let bytes = book.read(index)?;
         Ok((rels[index].clone(), bytes))

@@ -6,35 +6,16 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 use crate::archive::extract::ExtractSink;
-use crate::archive::names::{cache_filename, normalize_rel};
+use crate::archive::names::{join_extract_path, plan_extract_names};
 
 use super::ConvertProgress;
-
-/// Keep archive-relative paths for CBZ entries; flatten unsafe/empty names.
-fn entry_name(index: usize, original: &str) -> String {
-    let norm = normalize_rel(original);
-    let mut parts = Vec::new();
-    for part in norm.split('/') {
-        if part.is_empty() || part == "." {
-            continue;
-        }
-        if part == ".." {
-            return cache_filename(index, original);
-        }
-        parts.push(part);
-    }
-    if parts.is_empty() {
-        cache_filename(index, original)
-    } else {
-        parts.join("/")
-    }
-}
 
 pub struct ConvertJob {
     app: AppHandle,
     source_path: String,
     phase: String,
     work_dir: PathBuf,
+    names: Vec<String>,
     total: usize,
     done: AtomicUsize,
     next: AtomicUsize,
@@ -49,9 +30,10 @@ impl ConvertJob {
         app: AppHandle,
         source_path: &str,
         phase: &str,
-        total: usize,
+        originals: &[String],
         work_dir: PathBuf,
     ) -> Result<Self, String> {
+        let total = originals.len();
         if work_dir.exists() {
             fs::remove_dir_all(&work_dir).map_err(|err| err.to_string())?;
         }
@@ -61,6 +43,7 @@ impl ConvertJob {
             source_path: source_path.to_string(),
             phase: phase.to_string(),
             work_dir,
+            names: plan_extract_names(originals),
             total,
             done: AtomicUsize::new(0),
             next: AtomicUsize::new(0),
@@ -81,11 +64,12 @@ impl ConvertJob {
                 let path = path
                     .clone()
                     .ok_or_else(|| format!("missing page {index}"))?;
-                let rel = path
+                let rel = self.names.get(index).cloned().ok_or_else(|| {
+                    format!("missing planned name for page {index}")
+                })?;
+                let _ = path
                     .strip_prefix(&self.work_dir)
-                    .map_err(|_| format!("page {index} escaped work dir"))?
-                    .to_string_lossy()
-                    .replace('\\', "/");
+                    .map_err(|_| format!("page {index} escaped work dir"))?;
                 if rel.is_empty() {
                     return Err(format!("empty entry name for page {index}"));
                 }
@@ -147,8 +131,12 @@ impl ExtractSink for ConvertJob {
     fn begin_page(&self, _index: usize) {}
 
     fn destination(&self, index: usize, original: &str) -> (PathBuf, String) {
-        let name = entry_name(index, original);
-        (self.work_dir.join(PathBuf::from(&name)), name)
+        let name = self
+            .names
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| plan_extract_names(&[original.to_string()]).remove(0));
+        (join_extract_path(&self.work_dir, &name), name)
     }
 
     fn mark_written(&self, index: usize, path: PathBuf) {

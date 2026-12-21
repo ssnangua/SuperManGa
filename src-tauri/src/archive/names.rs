@@ -75,6 +75,91 @@ pub fn cache_filename(index: usize, original: &str) -> String {
     format!("{index:05}.{ext}")
 }
 
+/// Archive-relative path safe to join under an extract/cache directory.
+/// Rejects empty names, `..`, and absolute / drive-letter paths.
+pub fn archive_rel_path(original: &str) -> Option<String> {
+    let norm = normalize_rel(original);
+    if norm.starts_with('/') {
+        return None;
+    }
+    let bytes = norm.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for part in norm.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            return None;
+        }
+        parts.push(part);
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let joined = parts.join("/");
+    if joined.eq_ignore_ascii_case("manifest.json") {
+        return None;
+    }
+    Some(joined)
+}
+
+pub fn join_extract_path(root: &Path, rel: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for part in rel.split('/') {
+        if !part.is_empty() {
+            path.push(part);
+        }
+    }
+    path
+}
+
+fn dest_key(name: &str) -> String {
+    if cfg!(any(windows, target_os = "macos")) {
+        name.to_lowercase()
+    } else {
+        name.to_string()
+    }
+}
+
+fn unused_cache_name(index: usize, original: &str, used: &std::collections::HashSet<String>) -> String {
+    let candidate = cache_filename(index, original);
+    if !used.contains(&dest_key(&candidate)) && !candidate.eq_ignore_ascii_case("manifest.json") {
+        return candidate;
+    }
+    let ext = candidate
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or("img");
+    let mut n = 1usize;
+    loop {
+        let fallback = format!("{index:05}-{n}.{ext}");
+        if !used.contains(&dest_key(&fallback)) {
+            return fallback;
+        }
+        n += 1;
+    }
+}
+
+/// Plan on-disk names for extract/convert: keep archive folders when possible,
+/// otherwise fall back to numbered names. Collisions are resolved in page order.
+pub fn plan_extract_names(originals: &[String]) -> Vec<String> {
+    let mut used = std::collections::HashSet::new();
+    let mut names = Vec::with_capacity(originals.len());
+    for (index, original) in originals.iter().enumerate() {
+        let mut name = archive_rel_path(original)
+            .unwrap_or_else(|| cache_filename(index, original));
+        if used.contains(&dest_key(&name)) {
+            name = unused_cache_name(index, original, &used);
+        }
+        used.insert(dest_key(&name));
+        names.push(name);
+    }
+    names
+}
+
 pub fn sibling_bookmarks(comic: &Path) -> PathBuf {
     let parent = comic.parent().unwrap_or_else(|| Path::new("."));
     let stem = comic.file_stem().unwrap_or_default().to_string_lossy();
@@ -273,6 +358,30 @@ mod tests {
         // decode_zip_name must not "fix" that; callers must use name_raw instead.
         let mojibake = "FCD-DFC-01-0000-A-┐∞┤ε╥Γ├μ.jpg";
         assert_eq!(decode_zip_name(mojibake.as_bytes()), mojibake);
+    }
+
+    #[test]
+    fn plan_extract_names_keeps_archive_folders() {
+        let names = plan_extract_names(&[
+            "ch1/001.jpg".into(),
+            r"ch1\002.jpg".into(),
+            "cover.png".into(),
+        ]);
+        assert_eq!(names, vec!["ch1/001.jpg", "ch1/002.jpg", "cover.png"]);
+    }
+
+    #[test]
+    fn plan_extract_names_falls_back_for_unsafe_or_colliding_paths() {
+        let names = plan_extract_names(&[
+            "../escape.jpg".into(),
+            "same.jpg".into(),
+            "same.jpg".into(),
+            "manifest.json".into(),
+        ]);
+        assert_eq!(names[0], "00000.jpg");
+        assert_eq!(names[1], "same.jpg");
+        assert_eq!(names[2], "00002.jpg");
+        assert_eq!(names[3], "00003.json");
     }
 
     #[test]

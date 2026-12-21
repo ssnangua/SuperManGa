@@ -353,7 +353,7 @@ flowchart LR
 
 ### A) 打开漫画流程
 
-UI 调用 `open_path` → Rust 按扩展名选择 backend → 列出页面 → 必要时后台解压 / 栅格化 → 前端用 `protocol_origin` + 页索引加载图片。尺寸可异步 `start_measure` 补全。
+UI 调用 `open_path` → Rust 按扩展名选择 backend → 列出页面 → 必要时后台解压 / 栅格化 → 前端用 `protocol_origin` + 页索引加载图片。尺寸可异步 `start_measure` 补全。RAR / CBR / 实体 7z / PDF / 需抽取的 MOBI 在 `comic-cache/` 完整有效时，用清单里的落盘路径和缓存页打开。
 
 ```mermaid
 sequenceDiagram
@@ -367,7 +367,10 @@ sequenceDiagram
   CMD->>ARC: 识别格式并打开
   alt 文件夹 / ZIP / CBZ / EPUB（可流式读）
     ARC-->>CMD: pages + Backend::Files|Zip|…
-  else RAR / CBR / 7z / PDF / 部分格式
+  else RAR / CBR / 7z / PDF / 部分格式且缓存有效
+    ARC->>CACHE: 读 manifest 与缓存页
+    ARC-->>CMD: pages + Backend::Files
+  else RAR / CBR / 7z / PDF / 部分格式且缓存无效
     ARC->>CACHE: 解压或渲染到缓存
     ARC-->>CMD: pages + extracting=true + CacheBackend
   end
@@ -383,7 +386,7 @@ sequenceDiagram
   end
 ```
 
-**支持打开：** 文件夹；`.zip` / `.cbz`；`.rar` / `.cbr`；实体 `.7z`；`.epub`；`.pdf`；无 DRM 的 `.mobi` / `.azw3` / `.azw`（不支持 KFX）。RAR/CBR/7z/PDF 等会解到或渲染到本地缓存，并上报解压进度；已就绪的页可先看。
+**支持打开：** 文件夹；`.zip` / `.cbz`；`.rar` / `.cbr`；实体 `.7z`；`.epub`；`.pdf`；无 DRM 的 `.mobi` / `.azw3` / `.azw`（不支持 KFX）。RAR/CBR/7z/PDF 等会解到或渲染到本地缓存，并上报解压进度；已就绪的页可先看。`comic-cache/{书名}-{hash}/` 尽量保留压缩包内相对路径和目录层级（与转 CBZ 同一套落盘规则）；路径不安全或互相覆盖时退回编号名。目录内 `manifest.json` 含 `version`（当前为 `1`）、`complete` 和按页序排列的 `files`；版本对不上、未完成或缺页时视为缓存无效并重新抽取。
 
 换书 / 关闭时：Rust `open_path` 会 `cancel` 上一会话的 archive backend；前端 `releaseReaderSessionResources()` 清空重采样 LRU、页面源 ImageBitmap、放大镜帧、神经超分队列/内存缓存，并取消 OCR（避免连开多本时 WebView 内存涨到崩溃）。
 
@@ -427,9 +430,9 @@ flowchart TD
 | 项 | 说明 |
 |---|---|
 | 入口 | 工具栏按钮 / 快捷键 `D`（`shortcut` id：`bookDir`）；与缩略图互斥 |
-| 状态 | `reader.ts`：`bookDirOpen`、`bookDirPath`、`bookDirHasCurrent`、`bookDirLocateRequest`、`bookDirCoverPickActive` |
+| 状态 | `reader.ts`：`bookDirOpen`、`bookDirPath`、`bookDirHasCurrent`、`bookDirLocateRequest`、`bookDirCoverPickActive`、`bookDirCoverPickOpening` |
 | 前端 | [`BookDirView.vue`](../src/components/BookDirView.vue)、[`lib/bookDir.ts`](../src/lib/bookDir.ts)、页列表 [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) |
-| 后端 | [`book_dir.rs`](../src-tauri/src/book_dir.rs)：`list_book_dir`、`peek_book_cover`、`list_book_cover_pages`、`begin_book_cover_pick`、`peek_book_cover_page`、`set_book_cover_page`、`end_book_cover_pick`、`file_type_icon` |
+| 后端 | [`book_dir.rs`](../src-tauri/src/book_dir.rs)：`list_book_dir`、`peek_book_cover`、`list_book_cover_pages`、`book_cover_pick_needs_extract`、`begin_book_cover_pick`、`peek_book_cover_page`、`set_book_cover_page`、`end_book_cover_pick`、`file_type_icon` |
 | 协议 | `cover`（封面 WebP / 原图 peek、选封面原图、扩展名类型图标）；键形如 `covers/…`、`covers/pick/{index}`、`type-icons/…` |
 
 ```mermaid
@@ -449,8 +452,8 @@ flowchart TD
 要点：
 
 - **列表**：可打开的压缩包 / 电子书 / 子文件夹；面包屑 + 后退 / 前进 / 上层；右键打开 / 进入 / 选择封面 / 在资源管理器中显示。列表项没有封面图时「选择封面」禁用。
-- **选择封面**：不打开阅读会话、不切到缩略图视图；面包屑保留，右侧工具栏仍高亮「书籍目录」。左侧工具按钮改为缩略图视图那一套（显示页码、显示名称、缩略图尺寸），并读写页缩略图的 `thumbShowIndex` / `thumbShowName` / `thumbSize`。选封面没有当前页，因此不显示「定位到当前页」。页列表复用 [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) 直接显示该漫画的原图（CSS 缩放到格子）。单击一页后立刻回到目录列表，该格子先显示封面加载中的流光；所选原图在后台压成封面 WebP，落盘后再显示新封面。文件夹页列表跟随 `readSubfolder`。需解压/抽取的类型优先读 `comic-cache/`，没有缓存时复用阅读器抽取逻辑写入漫画缓存再读图。选封面过程不往封面缓存写页图；封面缓存目录里每本漫画只保留一张封面。
-- **封面**：先 peek 原图尽快上屏；异步压成 WebP 后发 `book-dir-cover-ready`；前端用原图垫底、WebP 叠层（类似 `PageMedia`），就绪后再删 raw，避免缓存虚胖与换图闪烁。加密包可试密码本（不碰阅读会话）。
+- **选择封面**：不打开阅读会话、不切到缩略图视图；面包屑保留，右侧工具栏仍高亮「书籍目录」。左侧工具按钮改为缩略图视图那一套（显示页码、显示名称、缩略图尺寸），并读写页缩略图的 `thumbShowIndex` / `thumbShowName` / `thumbSize`。选封面没有当前页，因此不显示「定位到当前页」。点击后立刻进入选封面缩略图列表；若该书需要解压/抽取且尚无完整 `comic-cache/`，先显示「正在打开」，抽取完成后再铺页。完整漫画缓存的页列表读 `manifest.json` 里按页序记录的落盘路径。页列表复用 [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) 直接显示该漫画的原图（CSS 缩放到格子）。单击一页后立刻回到目录列表，该格子先显示封面加载中的流光；所选原图在后台压成封面 WebP，落盘后再显示新封面。文件夹页列表跟随 `readSubfolder`。需解压/抽取的类型优先读 `comic-cache/`，没有缓存时复用阅读器抽取逻辑写入漫画缓存再读图。选封面过程不往封面缓存写页图；封面缓存目录里每本漫画只保留一张封面。
+- **封面**：列表取封面只抽取一张图，写入 `cover-cache/`；若该书已有完整 `comic-cache/`，直接读第 0 页。列表封面不会把整本解进漫画缓存。打开阅读或选择封面时，才把全书解压/抽取到 `comic-cache/`。先 peek 原图尽快上屏；异步压成 WebP 后发 `book-dir-cover-ready`；前端用原图垫底、WebP 叠层（类似 `PageMedia`），就绪后再删 raw，避免缓存虚胖与换图闪烁。加密包可试密码本（不碰阅读会话）。
 - **类型图标**：按扩展名（及文件夹哨兵）缓存到 `type-icon-cache/`；Windows 取壳图标，其它平台尽力或回退。启动后在空闲时对阅读器支持的扩展名 + 文件夹强制重取一次（应对用户改默认打开方式后图标变化）。
 - **定位**：打开目录后滚到当前漫画；极简 / 全屏下面包屑与菜单栏同浮层收起 / 弹出（`chromeTop`），避免被顶栏挡住。
 - **缩略图尺寸 / 显示名称**：目录列表独立为 `settings.bookDirThumbSize`、`bookDirThumbShowName`（与页缩略图的 `thumbSize` / `thumbShowName` / `thumbShowIndex` 分开保存）。选封面页列表改用页缩略图那一套设置。
@@ -584,7 +587,7 @@ SuperManGaData/
 ├── history.json         # 最近打开（高频写盘，独立于 prefs；含每本漫画的阅读 view：模式 / 缩放 / 重采样 / 色彩 / OCR 选项）
 ├── pdfium/              # 运行时下载的 pdfium（若未打进安装包）
 ├── data/                # 运行时 / 超分模型 / 检测器 / OCR 等数据包 + manifest.json
-├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化
+├── comic-cache/         # 压缩包解压、电子书抽取、PDF 栅格化（保留相对路径；manifest 带 version）
 ├── cover-cache/         # 书籍目录封面 peek（WebP；短暂 .src.*）
 ├── type-icon-cache/     # 书籍目录文件类型 / 文件夹壳图标
 ├── upscaled-cache/      # 超分图片结果
@@ -688,7 +691,7 @@ node scripts/check-i18n.mjs
 ### 阅读格式摘要
 
 - 文件夹、`.zip`、`.cbz`、`.epub`：打开即可翻页；EPUB 按 spine 抽图（偏固定版式漫画），几乎无图的文字 EPUB 会提示找不到图片。
-- `.rar`、`.cbr`、实体 `.7z`、`.pdf`：解压 / 渲染到缓存并显示进度。
+- `.rar`、`.cbr`、实体 `.7z`、`.pdf`：解压 / 渲染到缓存并显示进度。缓存目录保留压缩包层级；清单版本不匹配则重新抽取。缓存完整有效时，打开阅读直接读缓存页。
 - `.mobi` / `.azw3` / `.azw`：无 DRM 按资源区抽图；有 DRM 明确拒绝。不支持 KFX。
 
 批量转 `.cbz` 见 [§4 H) 工具](#h-工具批量转换为-cbz)。

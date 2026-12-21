@@ -209,6 +209,12 @@ pub fn extract(path: PathBuf, book: MobiBook, job: &dyn ExtractSink) {
                 let ext = detect_image(&bytes).unwrap_or("img");
                 let original = format!("image-{index:05}.{ext}");
                 let (dest, name) = job.destination(index, &original);
+                if let Some(parent) = dest.parent() {
+                    if let Err(err) = std::fs::create_dir_all(parent) {
+                        job.fail(err.to_string());
+                        return;
+                    }
+                }
                 if let Err(err) = std::fs::write(&dest, &bytes) {
                     job.fail(err.to_string());
                     return;

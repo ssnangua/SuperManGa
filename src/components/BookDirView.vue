@@ -6,6 +6,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   BOOK_DIR_COVER_READY,
   beginBookCoverPick,
+  bookCoverPickNeedsExtract,
   breadcrumbCrumbs,
   coverAssetUrl,
   coverKeyBase,
@@ -29,6 +30,7 @@ import {
   bookDirLocateRequest,
   bookDirCoverPickActive,
   bookDirCoverPickExitRequest,
+  bookDirCoverPickOpening,
   bookDirOpen,
   chromeOverlay,
   chromeTop,
@@ -345,6 +347,7 @@ function exitCoverPick(restoreList = true) {
   coverPickEpoch += 1;
   coverPick.value = null;
   bookDirCoverPickActive.value = false;
+  bookDirCoverPickOpening.value = false;
   finishCoverPickSession();
   if (!restoreList) return;
   selectedPath.value = "";
@@ -587,28 +590,53 @@ async function ctxPickCover() {
     notifyError(t("desktopOnly"));
     return;
   }
+  const epoch = ++coverPickEpoch;
+  const path = entry.path;
+  const name = entry.name;
+  const passwords = coverPasswords();
+  const localeValue = String(locale.value);
+  const pdfRasterize = settings.pdfRasterize;
+  const readSubfolder = settings.readSubfolder;
+  // Enter the picker immediately so a long extract cannot pin the directory view.
+  coverPick.value = { path, name, pages: [] };
+  bookDirCoverPickActive.value = true;
+  selectedPath.value = "";
   try {
-    const pages = await listBookCoverPages({
-      path: entry.path,
-      passwords: coverPasswords(),
-      locale: String(locale.value),
-      pdfRasterize: settings.pdfRasterize,
-      readSubfolder: settings.readSubfolder,
+    const needsExtract = await bookCoverPickNeedsExtract({
+      path,
+      passwords,
+      locale: localeValue,
+      pdfRasterize,
     });
-    if (!pages.length) return;
+    if (epoch !== coverPickEpoch) return;
+    if (needsExtract) bookDirCoverPickOpening.value = true;
     await beginBookCoverPick({
-      path: entry.path,
-      passwords: coverPasswords(),
-      locale: String(locale.value),
-      pdfRasterize: settings.pdfRasterize,
-      readSubfolder: settings.readSubfolder,
+      path,
+      passwords,
+      locale: localeValue,
+      pdfRasterize,
+      readSubfolder,
     });
-    coverPickEpoch += 1;
-    coverPick.value = { path: entry.path, name: entry.name, pages };
-    bookDirCoverPickActive.value = true;
-    selectedPath.value = "";
+    if (epoch !== coverPickEpoch) return;
+    const pages = await listBookCoverPages({
+      path,
+      passwords,
+      locale: localeValue,
+      pdfRasterize,
+      readSubfolder,
+    });
+    if (epoch !== coverPickEpoch) return;
+    if (!pages.length) {
+      exitCoverPick();
+      return;
+    }
+    coverPick.value = { path, name, pages };
   } catch (error) {
+    if (epoch !== coverPickEpoch) return;
     notifyError(String(error));
+    exitCoverPick();
+  } finally {
+    if (epoch === coverPickEpoch) bookDirCoverPickOpening.value = false;
   }
 }
 
@@ -1017,6 +1045,7 @@ onBeforeUnmount(() => {
   unlistenCoverReady = null;
   bookDirHasCurrent.value = false;
   bookDirCoverPickActive.value = false;
+  bookDirCoverPickOpening.value = false;
   finishCoverPickSession();
 });
 </script>

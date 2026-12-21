@@ -6,12 +6,16 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
-use super::names::cache_filename;
+use super::names::{join_extract_path, plan_extract_names};
 
 pub const CACHE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
+/// Bump when on-disk comic-cache layout or manifest fields change.
+pub const CACHE_MANIFEST_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    version: u32,
     complete: bool,
     files: Vec<String>,
 }
@@ -266,18 +270,44 @@ pub fn try_reuse(cache_root: &Path, key: &str, count: usize) -> Option<Vec<PathB
 
 /// Completed extract cache files for `key`, if the manifest and every page exist.
 pub fn cached_files(cache_root: &Path, key: &str) -> Option<Vec<PathBuf>> {
-    let dir = final_dir(cache_root, key);
-    let manifest: Manifest =
-        serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).ok()?).ok()?;
-    if !manifest.complete || manifest.files.is_empty() {
-        return None;
+    let (dir, files) = cached_manifest(cache_root, key)?;
+    let mut paths = Vec::with_capacity(files.len());
+    for file in &files {
+        let path = join_extract_path(&dir, file);
+        if !path.is_file() {
+            return None;
+        }
+        paths.push(path);
     }
-    let paths: Vec<_> = manifest.files.iter().map(|file| dir.join(file)).collect();
-    if paths.iter().all(|path| path.is_file()) {
-        Some(paths)
+    Some(paths)
+}
+
+/// Page-ordered on-disk names from a complete comic-cache manifest.
+pub fn cached_file_names(cache_root: &Path, key: &str) -> Option<Vec<String>> {
+    let (dir, files) = cached_manifest(cache_root, key)?;
+    if files
+        .iter()
+        .all(|file| join_extract_path(&dir, file).is_file())
+    {
+        Some(files)
     } else {
         None
     }
+}
+
+fn cached_manifest(cache_root: &Path, key: &str) -> Option<(PathBuf, Vec<String>)> {
+    let dir = final_dir(cache_root, key);
+    let manifest: Manifest =
+        serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).ok()?).ok()?;
+    if manifest.version != CACHE_MANIFEST_VERSION || !manifest.complete || manifest.files.is_empty()
+    {
+        return None;
+    }
+    let mut files = Vec::with_capacity(manifest.files.len());
+    for file in &manifest.files {
+        files.push(super::names::archive_rel_path(file)?);
+    }
+    Some((dir, files))
 }
 
 /// True when a reader extract is writing `{key}-{session}` work dirs.
@@ -298,6 +328,7 @@ pub fn extract_in_progress(cache_root: &Path, key: &str) -> bool {
 /// Write manifest into `work_dir`, then atomically replace `final_dir` with it.
 pub fn publish(work_dir: &Path, final_dir: &Path, files: &[String]) -> Result<(), String> {
     let manifest = Manifest {
+        version: CACHE_MANIFEST_VERSION,
         complete: true,
         files: files.to_vec(),
     };
@@ -311,11 +342,7 @@ pub fn publish(work_dir: &Path, final_dir: &Path, files: &[String]) -> Result<()
 }
 
 pub fn file_names(originals: &[String]) -> Vec<String> {
-    originals
-        .iter()
-        .enumerate()
-        .map(|(index, name)| cache_filename(index, name))
-        .collect()
+    plan_extract_names(originals)
 }
 
 fn dir_size(path: &Path) -> u64 {
@@ -428,13 +455,54 @@ mod tests {
         let key = "abc123";
         let work = root.join(format!("{key}-9"));
         fs::create_dir_all(&work).unwrap();
-        fs::write(work.join("0001.webp"), b"img").unwrap();
-        publish(&work, &root.join(key), &["0001.webp".into()]).unwrap();
+        fs::create_dir_all(work.join("ch1")).unwrap();
+        fs::write(work.join("ch1").join("001.webp"), b"img").unwrap();
+        publish(&work, &root.join(key), &["ch1/001.webp".into()]).unwrap();
         assert!(!work.exists());
         assert!(root.join(key).join("manifest.json").is_file());
         let reused = try_reuse(&root, key, 1).unwrap();
         assert_eq!(reused.len(), 1);
         assert!(reused[0].is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn old_or_mismatched_manifest_version_is_invalid() {
+        let root = std::env::temp_dir().join(format!(
+            "supermanga-cache-version-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let key = "verkey";
+        let dir = root.join(key);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("00000.jpg"), b"img").unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            r#"{"complete":true,"files":["00000.jpg"]}"#,
+        )
+        .unwrap();
+        assert!(try_reuse(&root, key, 1).is_none());
+        fs::write(
+            dir.join("manifest.json"),
+            r#"{"version":0,"complete":true,"files":["00000.jpg"]}"#,
+        )
+        .unwrap();
+        assert!(try_reuse(&root, key, 1).is_none());
+        fs::write(
+            dir.join("manifest.json"),
+            format!(
+                r#"{{"version":{},"complete":true,"files":["00000.jpg"]}}"#,
+                CACHE_MANIFEST_VERSION
+            ),
+        )
+        .unwrap();
+        assert!(try_reuse(&root, key, 1).is_some());
+        assert_eq!(
+            cached_file_names(&root, key).as_deref(),
+            Some(["00000.jpg".to_string()].as_slice())
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

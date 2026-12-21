@@ -1630,6 +1630,8 @@ export const bookDirHasCurrent = ref(false);
 export const bookDirLocateRequest = ref(0);
 /** True while BookDirView is showing a comic's pages to pick a cover. */
 export const bookDirCoverPickActive = ref(false);
+/** True while cover pick is extracting/rasterizing a book that has no comic-cache yet. */
+export const bookDirCoverPickOpening = ref(false);
 /** Bumped to leave the cover-picker list and return to the directory listing. */
 export const bookDirCoverPickExitRequest = ref(0);
 

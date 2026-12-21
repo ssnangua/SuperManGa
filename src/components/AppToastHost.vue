@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { appToastItems, dismissAppToast, type AppToastKind } from "../lib/appToast";
 import { maskModalOpen, maskModalToastZIndex } from "../lib/maskModal";
 import {
+  bookDirCoverPickOpening,
   chromeOverlay,
   opening,
   openingStatusText,
@@ -24,6 +25,9 @@ const centerStatus = computed(() => {
   if (opening.value) {
     const text = openingStatusText.value || t("opening");
     return { key: openingStatusText.value ? "password-book" : "opening", text, loading: true };
+  }
+  if (bookDirCoverPickOpening.value) {
+    return { key: "opening", text: t("opening"), loading: true };
   }
   return null;
 });

@@ -99,6 +99,20 @@ export async function listBookCoverPages(options: {
   });
 }
 
+export async function bookCoverPickNeedsExtract(options: {
+  path: string;
+  passwords?: string[];
+  locale: string;
+  pdfRasterize?: boolean;
+}): Promise<boolean> {
+  return invoke<boolean>("book_cover_pick_needs_extract", {
+    path: options.path,
+    passwords: options.passwords ?? null,
+    locale: options.locale,
+    pdfRasterize: options.pdfRasterize ?? false,
+  });
+}
+
 export async function beginBookCoverPick(options: {
   path: string;
   passwords?: string[];
