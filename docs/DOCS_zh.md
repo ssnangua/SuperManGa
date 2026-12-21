@@ -556,7 +556,7 @@ flowchart LR
 
 - **检测器**（可选辅 YOLO 合并、SaberYOLO OBB 精修）：权重按清单从 Release `data` 下载到 `SuperManGaData/data/`。
 - **OCR**：Windows Media OCR 仅 Windows，其余为跨平台通用 ONNX。
-- **翻译**：密钥优先 OS keyring，失败则写入 OS app-data 下 `secrets/` 应用绑定加密文件（与 `data-root.json` 同级，不在 SuperManGaData 内）。
+- **翻译**：密钥优先 OS keyring，失败则写入 OS app-data 下 `secrets/` 应用绑定加密文件（与 `data-root.json` 同级，不在 SuperManGaData 内）。Windows 凭据库单条上限为 2560 字节，密文超出后改写入该加密文件，并丢弃过期的 keyring 副本，避免重载时把有道应用密钥等字段填回空值。清空当前 AI 服务的 API 密钥会同时删掉该服务保存的密钥，不会在随后写盘或重载时填回。密钥被清空时不会自动拉取模型列表。自动拉取成功后，若当前模型为空或不在返回列表中，会选中列表第一项。切换 AI 服务商时，接口地址、密钥、模型会换成该服务商当前保存的值；该服务商某字段为空时，界面也显示为空。
 - **代理**：设置里的代理写入进程级 [`http`](../src-tauri/src/http.rs) 配置；翻译、检查更新、清单/资源下载、pdfium 拉取等 ureq 出口统一经 `agent_for_url`（`127.0.0.1` / `localhost` / `::1` 直连）。
 - 前端可开启「全书预翻译」或仅当前页/邻页；全书预翻译/预超分的后台队列均从当前页向两侧辐射（先往后再往前）。结果叠在 `OcrOverlay`。
 
@@ -660,7 +660,7 @@ sequenceDiagram
 | 任务栏/Dock「打开新窗口」 | ✓ | ✓ | ✓ | Win Jump List / macOS Dock 菜单 / Linux `.desktop` Actions → 再启进程 |
 | **HWND 原生窗口图标** | ✓ | — | — | `window_state::apply_native_window_icons` |
 | **portable zip 脚本** | ✓ | — | — | `pack-portable.mjs`；mac/Linux 用 dmg / deb |
-| keyring 密钥 | ✓ | ✓ | ✓ | `keyring` 启用各平台原生后端；失败则 **文件加密回退**（便携可复制） |
+| keyring 密钥 | ✓ | ✓ | ✓ | `keyring` 启用各平台原生后端；失败或超出系统凭据长度则 **文件加密回退**（便携可复制） |
 
 ---
 

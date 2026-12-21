@@ -129,7 +129,9 @@ function onResetBuiltinDefault() {
 
     <div class="field-label-row">
       <label class="field-label field-label-row-text" for="chapterRulePattern">
-        <b>{{ t("chapterRulePattern") }}</b>{{ t("chapterRulePatternSuffix") }}
+        <span class="field-label-text">
+          <b>{{ t("chapterRulePattern") }}</b>{{ t("chapterRulePatternSuffix") }}
+        </span>
       </label>
       <AppButton
         link
@@ -172,7 +174,9 @@ function onResetBuiltinDefault() {
     </div>
 
     <label class="field-label" for="chapterRuleExamples">
-      <b>{{ t("chapterRuleExamples") }}</b>{{ t("chapterRuleExamplesSuffix") }}
+      <span class="field-label-text">
+        <b>{{ t("chapterRuleExamples") }}</b>{{ t("chapterRuleExamplesSuffix") }}
+      </span>
     </label>
     <AppTextarea
       id="chapterRuleExamples"
@@ -246,6 +250,10 @@ function onResetBuiltinDefault() {
 .field-label-row-text {
   margin: 0;
   flex: 1;
+  min-width: 0;
+}
+
+.field-label-text {
   min-width: 0;
 }
 

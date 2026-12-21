@@ -382,17 +382,26 @@ watch(
     const hit = findChatProviderPresetByBaseUrl(url);
     if (hit) nextVendorId = hit.id;
     else if (url.trim()) nextVendorId = CHAT_API_PROVIDER_CUSTOM_ID;
-    else if (prevVendorId && !isChatApiProviderCustomId(prevVendorId)) {
+    else if (prevVendorId && isChatApiProviderCustomId(prevVendorId)) {
+      // Custom with an empty URL stays selected so switching to Custom can restore "".
+      nextVendorId = CHAT_API_PROVIDER_CUSTOM_ID;
+    } else if (prevVendorId && !isChatApiProviderCustomId(prevVendorId)) {
       nextVendorId = CHAT_API_PROVIDER_CUSTOM_ID;
     }
 
     if (prevVendorId && nextVendorId && prevVendorId !== nextVendorId) {
-      saveAiVendorSlot(prevVendorId);
+      // URL is already the new vendor's address; keep the previous vendor's saved URL.
+      saveAiVendorSlot(prevVendorId, { preserveUrl: true });
+      // URL already belongs to the newly typed / selected vendor; restore key and model only.
       restoreAiVendorSlot(nextVendorId);
+      saveAiVendorSlot(nextVendorId);
       aiModelOptions.value = [];
     } else if (!prevVendorId && nextVendorId) {
       // First bind after load: pull key/model from the vendor slot into flat fields.
       restoreAiVendorSlot(nextVendorId);
+      saveAiVendorSlot(nextVendorId);
+    } else if (nextVendorId) {
+      saveAiVendorSlot(nextVendorId);
     }
     aiProviderExplicitId.value = nextVendorId;
   },
@@ -407,29 +416,74 @@ watch(
   },
 );
 
-function saveAiVendorSlot(vendorId = aiVendorId.value) {
+function syncActiveAiProfileFromFields() {
+  const active =
+    settings.translation.aiProfiles.find((p) => p.id === settings.translation.activeAiProfileId)
+    ?? settings.translation.aiProfiles[0];
+  if (!active) return;
+  active.endpoint.baseUrl = settings.translation.aiBaseUrl.trim();
+  active.endpoint.apiKey = settings.translation.aiApiKey.trim();
+  active.endpoint.model = settings.translation.aiModel.trim();
+}
+
+function writeVendorMapValue(
+  map: Record<string, string>,
+  vendorId: string,
+  value: string,
+) {
+  const trimmed = value.trim();
+  if (trimmed) map[vendorId] = trimmed;
+  else delete map[vendorId];
+}
+
+function saveAiVendorSlot(
+  vendorId = aiVendorId.value,
+  opts?: { preserveUrl?: boolean },
+) {
   if (!vendorId) return;
   if (!settings.translation.aiVendorKeys) settings.translation.aiVendorKeys = {};
   if (!settings.translation.aiVendorModels) settings.translation.aiVendorModels = {};
-  const key = settings.translation.aiApiKey.trim();
-  // Only write non-empty values; clearing the input should not wipe the saved slot
-  // until the user switches vendor or persists an intentional empty override via sync.
-  if (key) settings.translation.aiVendorKeys[vendorId] = key;
-  const model = settings.translation.aiModel.trim();
-  if (model) settings.translation.aiVendorModels[vendorId] = model;
+  if (!settings.translation.aiVendorBaseUrls) settings.translation.aiVendorBaseUrls = {};
+  writeVendorMapValue(settings.translation.aiVendorKeys, vendorId, settings.translation.aiApiKey);
+  writeVendorMapValue(settings.translation.aiVendorModels, vendorId, settings.translation.aiModel);
+  if (!opts?.preserveUrl) {
+    writeVendorMapValue(settings.translation.aiVendorBaseUrls, vendorId, settings.translation.aiBaseUrl);
+  }
+  if (vendorId === aiVendorId.value) syncActiveAiProfileFromFields();
 }
 
-function restoreAiVendorSlot(vendorId: string) {
+function restoreAiVendorBaseUrl(vendorId: string) {
+  const saved = settings.translation.aiVendorBaseUrls?.[vendorId]?.trim() || "";
+  if (
+    saved
+    && (
+      isChatApiProviderCustomId(vendorId)
+      || resolveChatProviderPresetIdFromBaseUrl(saved) === vendorId
+    )
+  ) {
+    settings.translation.aiBaseUrl = saved;
+    return;
+  }
+  if (isChatApiProviderCustomId(vendorId)) {
+    settings.translation.aiBaseUrl = "";
+    return;
+  }
+  const hit = CHAT_API_PROVIDER_PRESETS.find((p) => p.id === vendorId && !p.custom);
+  settings.translation.aiBaseUrl = hit?.baseUrl?.trim() || "";
+}
+
+function restoreAiVendorSlot(vendorId: string, opts?: { restoreUrl?: boolean }) {
   settings.translation.aiApiKey = settings.translation.aiVendorKeys?.[vendorId]?.trim() || "";
   settings.translation.aiModel = settings.translation.aiVendorModels?.[vendorId]?.trim() || "";
+  if (opts?.restoreUrl) restoreAiVendorBaseUrl(vendorId);
+  syncActiveAiProfileFromFields();
 }
 
 function ensureDefaultAiVendor() {
   if (settings.translation.aiBaseUrl.trim() || aiProviderExplicitId.value) return;
   const preset = defaultChatApiProviderPreset();
   aiProviderExplicitId.value = preset.id;
-  if (preset.baseUrl) settings.translation.aiBaseUrl = preset.baseUrl;
-  restoreAiVendorSlot(preset.id);
+  restoreAiVendorSlot(preset.id, { restoreUrl: true });
 }
 
 function onAiVendor(id: string) {
@@ -437,13 +491,7 @@ function onAiVendor(id: string) {
   saveAiVendorSlot();
   aiProviderExplicitId.value = id;
   aiModelOptions.value = [];
-  if (isChatApiProviderCustomId(id)) {
-    settings.translation.aiBaseUrl = "";
-  } else {
-    const hit = CHAT_API_PROVIDER_PRESETS.find((p) => p.id === id && !p.custom);
-    if (hit?.baseUrl) settings.translation.aiBaseUrl = hit.baseUrl;
-  }
-  restoreAiVendorSlot(id);
+  restoreAiVendorSlot(id, { restoreUrl: true });
 }
 
 async function refreshAiModels(opts?: { pullDone?: AppPullFlashDone }) {
@@ -459,9 +507,12 @@ async function refreshAiModels(opts?: { pullDone?: AppPullFlashDone }) {
       baseUrl: settings.translation.aiBaseUrl,
       apiKey: settings.translation.aiApiKey,
     });
-    aiModelOptions.value = sortChatModelsForBaseUrl(settings.translation.aiBaseUrl, models);
+    aiModelOptions.value = sortChatModelsForBaseUrl(settings.translation.aiBaseUrl, models)
+      .map((id) => id.trim())
+      .filter(Boolean);
     ok = true;
     const cur = settings.translation.aiModel.trim();
+    // Auto / manual pull: if nothing is selected, or the current id is gone, take the first model.
     if (aiModelOptions.value.length > 0 && (!cur || !aiModelOptions.value.includes(cur))) {
       settings.translation.aiModel = aiModelOptions.value[0]!;
     }
@@ -497,6 +548,7 @@ function onAiModelFocus() {
 function onAiApiKeyChange() {
   if (settings.translation.provider !== "ai") return;
   if (!settings.translation.aiBaseUrl.trim()) return;
+  if (!settings.translation.aiApiKey.trim()) return;
   triggerAiModelPull();
 }
 

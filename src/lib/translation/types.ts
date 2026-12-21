@@ -73,6 +73,8 @@ export type TranslationSettings = {
   aiVendorKeys: Record<string, string>;
   /** Per AI vendor selected model id (persisted in settings). */
   aiVendorModels: Record<string, string>;
+  /** Per AI vendor base URL (persisted in settings). */
+  aiVendorBaseUrls: Record<string, string>;
   baiduAppId: string;
   baiduSecret: string;
   youdaoAppKey: string;

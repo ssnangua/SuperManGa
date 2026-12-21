@@ -36,21 +36,36 @@ function resolveAiVendorId(settings: TranslationSettings): string {
   return resolveChatProviderPresetIdFromBaseUrl(settings.aiBaseUrl);
 }
 
-/** Keep flat AI key / model mirrored into the current vendor slots. */
+function writeVendorSlot(map: Record<string, string>, vendorId: string, value: string): Record<string, string> {
+  const next = { ...map };
+  const trimmed = value.trim();
+  if (trimmed) next[vendorId] = trimmed;
+  else delete next[vendorId];
+  return next;
+}
+
+function vendorMapHasEntries(map: Record<string, string> | undefined): boolean {
+  return !!map && Object.keys(map).length > 0;
+}
+
+/** Keep flat AI URL / key / model mirrored into the current vendor slots. */
 export function syncAiApiKeyIntoVendorSlot(settings: TranslationSettings): TranslationSettings {
   const next = mergeTranslationSettings(settings);
   const vendorId = resolveAiVendorId(next);
+  const key = next.aiApiKey.trim();
+  const model = next.aiModel.trim();
+  const baseUrl = next.aiBaseUrl.trim();
   if (vendorId) {
-    const keyMap = { ...next.aiVendorKeys };
-    const key = next.aiApiKey.trim();
-    // Persist non-empty only — empty flat fields after vault strip must not erase slots.
-    if (key) keyMap[vendorId] = key;
-    next.aiVendorKeys = keyMap;
-
-    const modelMap = { ...next.aiVendorModels };
-    const model = next.aiModel.trim();
-    if (model) modelMap[vendorId] = model;
-    next.aiVendorModels = modelMap;
+    // Empty live fields mean the user cleared them; stripped disk copies are never synced back into memory.
+    next.aiVendorKeys = writeVendorSlot(next.aiVendorKeys, vendorId, key);
+    next.aiVendorModels = writeVendorSlot(next.aiVendorModels, vendorId, model);
+    next.aiVendorBaseUrls = writeVendorSlot(next.aiVendorBaseUrls, vendorId, baseUrl);
+  }
+  const active = next.aiProfiles.find((p) => p.id === next.activeAiProfileId) ?? next.aiProfiles[0];
+  if (active) {
+    active.endpoint.apiKey = key;
+    active.endpoint.model = model;
+    active.endpoint.baseUrl = baseUrl;
   }
   return next;
 }
@@ -129,32 +144,43 @@ export function applyTranslationSecrets(
     next.aiVendorKeys = { ...next.aiVendorKeys, ...secrets.aiVendorKeys };
   }
   const vendorId = resolveAiVendorId(next);
-  if (vendorId && next.aiVendorKeys[vendorId]?.trim()) {
-    next.aiApiKey = next.aiVendorKeys[vendorId]!;
-  } else {
-    const active = next.aiProfiles.find((p) => p.id === next.activeAiProfileId) ?? next.aiProfiles[0];
-    if (active && !next.aiApiKey.trim() && active.endpoint.apiKey.trim()) {
+  const active = next.aiProfiles.find((p) => p.id === next.activeAiProfileId) ?? next.aiProfiles[0];
+  if (vendorId) {
+    const slotKey = next.aiVendorKeys[vendorId]?.trim() || "";
+    if (slotKey) {
+      next.aiApiKey = slotKey;
+    } else if (vendorMapHasEntries(next.aiVendorKeys) || vendorMapHasEntries(secrets.aiVendorKeys)) {
+      // Other vendors have keys; this vendor's current key is empty.
+      next.aiApiKey = "";
+    } else if (active && !next.aiApiKey.trim() && active.endpoint.apiKey.trim()) {
       next.aiApiKey = active.endpoint.apiKey;
     }
-  }
-  if (vendorId && next.aiVendorModels[vendorId]?.trim()) {
-    // Prefer the per-vendor slot so switching vendors survives restarts.
-    next.aiModel = next.aiVendorModels[vendorId]!;
-  } else {
-    const active = next.aiProfiles.find((p) => p.id === next.activeAiProfileId) ?? next.aiProfiles[0];
-    if (active && !next.aiModel.trim() && active.endpoint.model.trim()) {
+    const slotModel = next.aiVendorModels[vendorId]?.trim() || "";
+    if (slotModel) {
+      // Prefer the per-vendor slot so switching vendors survives restarts.
+      next.aiModel = slotModel;
+    } else if (vendorMapHasEntries(next.aiVendorModels)) {
+      next.aiModel = "";
+    } else if (active && !next.aiModel.trim() && active.endpoint.model.trim()) {
+      next.aiModel = active.endpoint.model;
+    }
+  } else if (active) {
+    if (!next.aiApiKey.trim() && active.endpoint.apiKey.trim()) {
+      next.aiApiKey = active.endpoint.apiKey;
+    }
+    if (!next.aiModel.trim() && active.endpoint.model.trim()) {
       next.aiModel = active.endpoint.model;
     }
   }
-  if (next.aiApiKey.trim()) {
-    const active = next.aiProfiles.find((p) => p.id === next.activeAiProfileId) ?? next.aiProfiles[0];
-    if (active) active.endpoint.apiKey = next.aiApiKey;
-    if (vendorId) next.aiVendorKeys[vendorId] = next.aiApiKey;
+  if (active) {
+    active.endpoint.apiKey = next.aiApiKey;
+    active.endpoint.model = next.aiModel;
+    active.endpoint.baseUrl = next.aiBaseUrl;
   }
-  if (next.aiModel.trim() && vendorId) {
-    next.aiVendorModels[vendorId] = next.aiModel;
-    const active = next.aiProfiles.find((p) => p.id === next.activeAiProfileId) ?? next.aiProfiles[0];
-    if (active) active.endpoint.model = next.aiModel;
+  if (vendorId) {
+    next.aiVendorKeys = writeVendorSlot(next.aiVendorKeys, vendorId, next.aiApiKey);
+    next.aiVendorModels = writeVendorSlot(next.aiVendorModels, vendorId, next.aiModel);
+    next.aiVendorBaseUrls = writeVendorSlot(next.aiVendorBaseUrls, vendorId, next.aiBaseUrl);
   }
   return next;
 }

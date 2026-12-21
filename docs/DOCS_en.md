@@ -556,7 +556,7 @@ flowchart LR
 
 - **Detectors** (optional aux YOLO merge, SaberYOLO OBB refine): weights downloaded from Release `data` into `SuperManGaData/data/`.
 - **OCR:** Windows Media OCR is Windows-only; others are cross-platform ONNX.
-- **Translation:** secrets prefer the OS keyring; on failure, an app-bound encrypted file under OS app-data `secrets/` (beside `data-root.json`, not under SuperManGaData).
+- **Translation:** secrets prefer the OS keyring; on failure, an app-bound encrypted file under OS app-data `secrets/` (beside `data-root.json`, not under SuperManGaData). Windows Credential Manager caps one blob at 2560 bytes; a larger ciphertext is stored in that encrypted file, and a stale keyring copy is dropped so reload cannot refill fields such as the Youdao app secret as empty. Clearing the current AI provider’s API key also removes that provider’s saved key, and later persist or reload does not fill it back in. Clearing the key does not auto-fetch the model list. After a successful auto-fetch, an empty current model, or one missing from the returned list, is replaced with the first model. Switching AI vendors replaces the endpoint, API key, and model with that vendor’s currently saved values; an empty field on the new vendor is shown empty.
 - **Proxy:** Settings → Proxy is pushed into process-wide [`http`](../src-tauri/src/http.rs); translate, update check, manifest/asset downloads, and pdfium fetch all use `agent_for_url` (`127.0.0.1` / `localhost` / `::1` bypass).
 - Frontend can pre-translate the whole book or only the current page / neighbors; book pre-translate / pre-upscale background queues radiate from the current page (forward then backward). Results render in `OcrOverlay`.
 
@@ -660,7 +660,7 @@ Independent of the reader session: Tools → Batch Convert to .cbz opens a **sep
 | Taskbar/Dock “Open New Window” | ✓ | ✓ | ✓ | Win Jump List / macOS Dock menu / Linux `.desktop` Actions → new process |
 | **HWND native window icons** | ✓ | — | — | `window_state::apply_native_window_icons` |
 | **Portable zip script** | ✓ | — | — | `pack-portable.mjs`; mac/Linux use dmg / deb |
-| Keyring secrets | ✓ | ✓ | ✓ | `keyring` enables native backends; **file encryption fallback** if keyring fails (portable-friendly) |
+| Keyring secrets | ✓ | ✓ | ✓ | `keyring` enables native backends; **file encryption fallback** if keyring fails or the blob exceeds the OS credential size (portable-friendly) |
 
 ---
 

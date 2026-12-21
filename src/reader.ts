@@ -4366,10 +4366,6 @@ async function persistSettings() {
         collectDirtySettingsKeys();
         const dirtyKeys = Array.from(dirtySettingsKeys);
         dirtySettingsKeys.clear();
-        // Sync into a copy only — never reassign settings.translation here.
-        // Replacing that object re-fires the deep settings watch + OCR clear watch,
-        // which made the overlay flicker between empty and covered forever.
-        const translationForDisk = syncAiApiKeyIntoVendorSlot(settings.translation);
         if (store) {
           const readerStore = store;
           const locale = i18n.global.locale.value;
@@ -4388,7 +4384,9 @@ async function persistSettings() {
             const touchingTranslation = dirtyKeys.includes("translation");
             if (touchingTranslation) {
               try {
-                await persistTranslationSecretsToVault(translationForDisk);
+                await persistTranslationSecretsToVault(
+                  syncAiApiKeyIntoVendorSlot(settings.translation),
+                );
                 vaultOk = true;
               } catch {
                 vaultOk = false;
@@ -4403,11 +4401,13 @@ async function persistSettings() {
             for (const key of dirtyKeys) {
               if (SETTINGS_PERSIST_SKIP.has(key)) continue;
               if (key === "translation") {
+                // Re-read live prefs: model list pull can finish while this persist is in flight.
+                const liveTranslation = syncAiApiKeyIntoVendorSlot(settings.translation);
                 const shared = vaultOk
-                  ? stripTranslationSecretsForDisk(translationForDisk)
-                  : translationForDisk;
+                  ? stripTranslationSecretsForDisk(liveTranslation)
+                  : liveTranslation;
                 appPatch.translation = stripTranslationSessionPrefs(shared);
-                readerPatch.translation = pickTranslationSessionPrefs(translationForDisk);
+                readerPatch.translation = pickTranslationSessionPrefs(liveTranslation);
                 translationTouched = true;
                 continue;
               }

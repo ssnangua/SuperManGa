@@ -137,6 +137,55 @@ fn write_keyring_secret(enc_blob: &str) -> Result<(), String> {
     }
 }
 
+fn delete_keyring_secret() {
+    let _ = write_keyring_secret("");
+}
+
+fn delete_file_secret(app: &AppHandle) {
+    let _ = write_file_secret(app, "");
+}
+
+fn decode_if_present(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    decode_stored_blob(trimmed).ok().filter(|plain| !plain.trim().is_empty())
+}
+
+/// Read the translation vault. Prefer a matching copy; if keyring and file
+/// diverge, use the file — Windows Credential Manager rejects blobs over 2560
+/// bytes, so a later overflow write can land only in the encrypted file.
+fn read_translation_vault(app: &AppHandle) -> Result<String, String> {
+    let keyring_plain = match read_keyring_secret() {
+        Ok(Some(value)) => decode_if_present(&value),
+        Ok(None) | Err(_) => None,
+    };
+    let file_plain = match read_file_secret(app) {
+        Ok(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        Err(err) => {
+            if keyring_plain.is_none() {
+                return Err(err);
+            }
+            None
+        }
+    };
+    match (keyring_plain, file_plain) {
+        (Some(keyring), Some(file)) if keyring == file => Ok(keyring),
+        (Some(_), Some(file)) => Ok(file),
+        (Some(keyring), None) => Ok(keyring),
+        (None, Some(file)) => Ok(file),
+        (None, None) => Ok(String::new()),
+    }
+}
+
 #[tauri::command]
 pub fn secrets_encryption_status(app: AppHandle) -> SecretsEncryptionStatus {
     let keyring_ok = translation_entry().is_ok();
@@ -161,30 +210,33 @@ pub fn secrets_encryption_status(app: AppHandle) -> SecretsEncryptionStatus {
 
 #[tauri::command]
 pub fn secrets_translation_get(app: AppHandle) -> Result<String, String> {
-    match read_keyring_secret() {
-        Ok(Some(value)) if !value.trim().is_empty() => {
-            return decode_stored_blob(&value);
-        }
-        Ok(_) => {}
-        Err(_) => {}
-    }
-    read_file_secret(&app)
+    read_translation_vault(&app)
 }
 
 #[tauri::command]
 pub fn secrets_translation_set(app: AppHandle, value: String) -> Result<(), String> {
     let trimmed = value.trim().to_string();
     if trimmed.is_empty() {
-        let _ = write_keyring_secret("");
+        delete_keyring_secret();
         return write_file_secret(&app, "");
     }
     let enc = encrypt_app_bound(&trimmed);
-    match write_keyring_secret(&enc) {
-        Ok(()) => {
-            let _ = write_file_secret(&app, &enc);
+    let keyring_result = write_keyring_secret(&enc);
+    let file_result = write_file_secret(&app, &enc);
+    match (keyring_result, file_result) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(_), Ok(())) => {
+            // Drop the stale keyring blob so a later read cannot hide the file copy.
+            delete_keyring_secret();
             Ok(())
         }
-        Err(keyring_err) => write_file_secret(&app, &enc)
-            .map_err(|file_err| format!("keyring: {keyring_err}; file: {file_err}")),
+        (Ok(()), Err(_)) => {
+            // Keep keyring as the surviving copy; a leftover file would win on mismatch.
+            delete_file_secret(&app);
+            Ok(())
+        }
+        (Err(keyring_err), Err(file_err)) => {
+            Err(format!("keyring: {keyring_err}; file: {file_err}"))
+        }
     }
 }

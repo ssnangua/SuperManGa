@@ -59,6 +59,7 @@ export function defaultTranslationSettings(): TranslationSettings {
     aiMaxTokens: DEFAULT_TRANSLATION_AI_MAX_TOKENS,
     aiVendorKeys: {},
     aiVendorModels: {},
+    aiVendorBaseUrls: {},
     baiduAppId: "",
     baiduSecret: "",
     youdaoAppKey: "",
@@ -174,6 +175,7 @@ export function mergeTranslationSettings(
         : base.aiMaxTokens,
     aiVendorKeys: normalizeVendorKeys(partial.aiVendorKeys),
     aiVendorModels: normalizeVendorKeys(partial.aiVendorModels),
+    aiVendorBaseUrls: normalizeVendorKeys(partial.aiVendorBaseUrls),
     baiduAppId: str(partial.baiduAppId),
     baiduSecret: str(partial.baiduSecret),
     youdaoAppKey: str(partial.youdaoAppKey),
@@ -201,9 +203,13 @@ export function mergeTranslationSettings(
   };
   const active = merged.aiProfiles.find((p) => p.id === merged.activeAiProfileId) ?? merged.aiProfiles[0];
   if (active) {
-    if (merged.aiBaseUrl) active.endpoint.baseUrl = merged.aiBaseUrl;
-    if (merged.aiApiKey) active.endpoint.apiKey = merged.aiApiKey;
-    if (merged.aiModel) active.endpoint.model = merged.aiModel;
+    // Live editor fields are the source of truth, including empty values after a vendor switch.
+    if (typeof partial.aiBaseUrl === "string") active.endpoint.baseUrl = merged.aiBaseUrl;
+    else if (merged.aiBaseUrl) active.endpoint.baseUrl = merged.aiBaseUrl;
+    if (typeof partial.aiApiKey === "string") active.endpoint.apiKey = merged.aiApiKey;
+    else if (merged.aiApiKey) active.endpoint.apiKey = merged.aiApiKey;
+    if (typeof partial.aiModel === "string") active.endpoint.model = merged.aiModel;
+    else if (merged.aiModel) active.endpoint.model = merged.aiModel;
     active.endpoint.maxTokens = merged.aiMaxTokens;
   }
   return merged;
