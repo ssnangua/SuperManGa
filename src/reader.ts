@@ -3358,20 +3358,10 @@ export async function openComic(path: string) {
         }
         // New session id in page URLs; drop previous book's bitmaps / queues first.
         releaseReaderSessionResources();
-        comic.value = info;
-        extracting.value = info.extracting;
-        resetExtractProgress(info.extracting ? info.pages.length : 0);
-        if (info.extracting) {
-          extractReadyFlags.value = Array.from({ length: info.pages.length }, () => false);
-          scheduleExtractPriority();
-        }
-        measuring.value = false;
-        measureDone.value = countedMeasured(info.pages);
-        measureTotal.value = info.pages.length;
         const previous = history.value.find((item) => item.path === info.path);
+        // Restore view + saved page before the first paint so history open does not
+        // flash page 1 while persistSettings is in flight.
         applyComicViewPrefs(previous?.view ?? defaultComicView ?? defaultComicViewPrefs());
-        await persistSettings();
-        void refreshTranslationPrereqs();
         let index = 0;
         let offset = 0;
         if (info.initialIndex != null) {
@@ -3390,8 +3380,20 @@ export async function openComic(path: string) {
           );
           offset = clampOffset(previous.offset);
         }
+        comic.value = info;
+        extracting.value = info.extracting;
+        resetExtractProgress(info.extracting ? info.pages.length : 0);
+        if (info.extracting) {
+          extractReadyFlags.value = Array.from({ length: info.pages.length }, () => false);
+        }
+        measuring.value = false;
+        measureDone.value = countedMeasured(info.pages);
+        measureTotal.value = info.pages.length;
         scrollOffset.value = settings.readingMode === "scroll" ? offset : 0;
         setIndex(index, settings.readingMode === "scroll");
+        if (info.extracting) scheduleExtractPriority();
+        await persistSettings();
+        void refreshTranslationPrereqs();
         await loadBookmarkFile();
         await recordRecent();
         await setResumeSession(true);
