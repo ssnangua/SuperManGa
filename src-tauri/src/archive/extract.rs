@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use tauri::{AppHandle, Emitter};
 
@@ -16,13 +17,19 @@ pub struct ExtractProgress {
     pub total: usize,
     pub finished: bool,
     pub error: Option<String>,
-    /// Page just written (progressive / out-of-order extract).
-    pub index: Option<usize>,
+    /// Pages written since the previous progress event.
+    pub indexes: Vec<usize>,
     /// Page currently being extracted, if any.
     pub running: Option<usize>,
 }
 
-/// Shared sink for reader extract cache and convert-to-CBZ temp writes.
+struct ExtractPulse {
+    last_emit: Instant,
+    pending: Vec<usize>,
+}
+
+/// Shared sink for reader extract / rasterize cache and convert-to-CBZ temp writes.
+/// Reader jobs (`ExtractJob`) cover every format that writes pages into `comic-cache/`.
 pub trait ExtractSink: Send {
     fn app(&self) -> &AppHandle;
     fn cancelled(&self) -> bool;
@@ -44,6 +51,7 @@ pub struct ExtractJob {
     pub final_dir: PathBuf,
     names: Vec<String>,
     done: AtomicUsize,
+    pulse: Mutex<ExtractPulse>,
 }
 
 impl ExtractJob {
@@ -63,7 +71,6 @@ impl ExtractJob {
             fs::remove_dir_all(&work_dir).map_err(|err| err.to_string())?;
         }
         fs::create_dir_all(&work_dir).map_err(|err| err.to_string())?;
-        cache::evict(cache_root, &work_dir);
         Ok(Self {
             cache,
             app,
@@ -73,6 +80,12 @@ impl ExtractJob {
             final_dir,
             names: plan_extract_names(originals),
             done: AtomicUsize::new(0),
+            pulse: Mutex::new(ExtractPulse {
+                last_emit: Instant::now()
+                    .checked_sub(super::measure::PROGRESS_INTERVAL)
+                    .unwrap_or_else(Instant::now),
+                pending: Vec::new(),
+            }),
         })
     }
 
@@ -81,7 +94,7 @@ impl ExtractJob {
         done: usize,
         finished: bool,
         error: Option<String>,
-        index: Option<usize>,
+        indexes: Vec<usize>,
         running: Option<usize>,
     ) {
         let _ = self.app.emit(
@@ -92,9 +105,27 @@ impl ExtractJob {
                 total: self.total,
                 finished,
                 error,
-                index,
+                indexes,
                 running,
             },
+        );
+    }
+
+    fn pulse(&self, force: bool, finished: bool, error: Option<String>, running: Option<usize>) {
+        let indexes = {
+            let mut guard = self.pulse.lock().unwrap_or_else(|err| err.into_inner());
+            if !super::measure::progress_due(&mut guard.last_emit, force || finished || error.is_some())
+            {
+                return;
+            }
+            std::mem::take(&mut guard.pending)
+        };
+        self.emit(
+            self.done.load(Ordering::SeqCst),
+            finished,
+            error,
+            indexes,
+            running,
         );
     }
 }
@@ -114,7 +145,7 @@ impl ExtractSink for ExtractJob {
 
     fn begin_page(&self, index: usize) {
         self.cache.set_running(Some(index));
-        self.emit(self.done.load(Ordering::SeqCst), false, None, None, Some(index));
+        self.pulse(false, false, None, Some(index));
     }
 
     fn destination(&self, index: usize, original: &str) -> (PathBuf, String) {
@@ -127,13 +158,13 @@ impl ExtractSink for ExtractJob {
     }
 
     fn mark_written(&self, index: usize, path: PathBuf) {
-        if let Some(size) = super::measure::file(&path) {
-            super::measure::emit(&self.app, self.session_id, index, size, None);
-        }
         self.cache.mark(index, path);
-        let done = self.done.fetch_add(1, Ordering::SeqCst) + 1;
-        let running = self.cache.running();
-        self.emit(done, false, None, Some(index), running);
+        self.done.fetch_add(1, Ordering::SeqCst);
+        {
+            let mut guard = self.pulse.lock().unwrap_or_else(|err| err.into_inner());
+            guard.pending.push(index);
+        }
+        self.pulse(false, false, None, self.cache.running());
     }
 
     fn succeed(&self, files: Vec<String>) {
@@ -147,7 +178,8 @@ impl ExtractSink for ExtractJob {
         }
         self.cache.remap_prefix(&self.work_dir, &self.final_dir);
         self.cache.finish(None);
-        self.emit(self.total, true, None, None, None);
+        self.done.store(self.total, Ordering::SeqCst);
+        self.pulse(true, true, None, None);
     }
 
     fn fail(&self, message: String) {
@@ -157,19 +189,13 @@ impl ExtractSink for ExtractJob {
             return;
         }
         self.cache.finish(Some(message.clone()));
-        self.emit(
-            self.done.load(Ordering::SeqCst),
-            true,
-            Some(message),
-            None,
-            None,
-        );
+        self.pulse(true, true, Some(message), None);
     }
 
     fn abort(&self) {
         let _ = fs::remove_dir_all(&self.work_dir);
         self.cache.cancel();
         // No error payload — cancelled extract must not toast in the UI.
-        self.emit(self.done.load(Ordering::SeqCst), true, None, None, None);
+        self.pulse(true, true, None, None);
     }
 }

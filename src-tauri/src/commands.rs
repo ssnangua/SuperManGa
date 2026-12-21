@@ -97,6 +97,7 @@ fn open_path_sync(
     state.measuring.store(0, Ordering::SeqCst);
     if let Some(previous) = lock(&state.session).replace(Session {
         id: session_id,
+        path: loaded.root.clone(),
         pages: loaded.pages,
         backend: loaded.backend,
     }) {
@@ -140,6 +141,26 @@ pub fn start_measure(
 ) -> Result<(), String> {
     let owner = window.label().to_string();
     crate::app_log::scope(owner, || archive::start_measure(app, session_id))
+}
+
+#[tauri::command]
+pub async fn measure_pages(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    session_id: u64,
+    indexes: Vec<usize>,
+) -> Result<Vec<archive::measure::PageMetric>, String> {
+    let owner = window.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::app_log::scope(owner, || archive::measure_pages(app, session_id, indexes))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub fn cancel_measure(app: AppHandle) {
+    archive::cancel_measure(&app);
 }
 
 #[tauri::command]

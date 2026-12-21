@@ -2,6 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use tauri::{AppHandle, Emitter};
 
@@ -23,6 +24,7 @@ pub struct ConvertJob {
     error: Mutex<Option<String>>,
     ok: AtomicBool,
     finished: AtomicBool,
+    last_emit: Mutex<Instant>,
 }
 
 impl ConvertJob {
@@ -51,6 +53,11 @@ impl ConvertJob {
             error: Mutex::new(None),
             ok: AtomicBool::new(false),
             finished: AtomicBool::new(false),
+            last_emit: Mutex::new(
+                Instant::now()
+                    .checked_sub(crate::archive::measure::PROGRESS_INTERVAL)
+                    .unwrap_or_else(Instant::now),
+            ),
         })
     }
 
@@ -97,6 +104,13 @@ impl ConvertJob {
     }
 
     fn emit(&self, phase: &str, done: usize, total: usize, error: Option<String>) {
+        let force = error.is_some() || done == 0 || (total > 0 && done >= total);
+        {
+            let mut last = self.last_emit.lock().unwrap_or_else(|err| err.into_inner());
+            if !crate::archive::measure::progress_due(&mut last, force) {
+                return;
+            }
+        }
         let _ = self.app.emit(
             "convert-progress",
             ConvertProgress {

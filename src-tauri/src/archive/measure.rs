@@ -7,7 +7,18 @@ use tauri::{AppHandle, Emitter};
 
 const LIMIT: usize = 512 * 1024;
 /// ~24fps is enough for a seek-bar buffer; higher rates mostly waste IPC.
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(42);
+pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_millis(42);
+
+/// Returns true when a progress event should be sent. `force` always emits
+/// (start, finish, error). Otherwise emits at most once per `PROGRESS_INTERVAL`.
+pub(crate) fn progress_due(last: &mut Instant, force: bool) -> bool {
+    if force || last.elapsed() >= PROGRESS_INTERVAL {
+        *last = Instant::now();
+        true
+    } else {
+        false
+    }
+}
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,28 +115,6 @@ pub fn reader(mut input: impl Read) -> Option<(u32, u32)> {
             Probe::Need(_) => return None,
         }
     }
-}
-
-pub fn emit(
-    app: &AppHandle,
-    session_id: u64,
-    index: usize,
-    size: (u32, u32),
-    name: Option<String>,
-) {
-    let rel_path = name.clone();
-    let title = name.as_ref().map(|rel| super::names::file_title(rel));
-    let _ = app.emit(
-        "page-metric",
-        PageMetric {
-            session_id,
-            index,
-            width: size.0,
-            height: size.1,
-            name: title,
-            rel_path,
-        },
-    );
 }
 
 pub fn emit_progress(app: &AppHandle, session_id: u64, done: usize, total: usize, finished: bool) {

@@ -903,6 +903,7 @@ interface ExtractProgress {
   total: number;
   finished: boolean;
   error: string | null;
+  indexes?: number[] | null;
   index?: number | null;
   running?: number | null;
 }
@@ -2629,10 +2630,115 @@ function countedMeasured(pages: PageInfo[]) {
   return pages.reduce((sum, page) => sum + (page.width > 0 && page.height > 0 ? 1 : 0), 0);
 }
 
+const measureInflight = new Set<number>();
+
+function pageReadyToMeasure(physical: number) {
+  if (!extracting.value) return true;
+  return !!extractReadyFlags.value[physical];
+}
+
+function neededMeasurePhysicals(): number[] {
+  const count = pageCount.value;
+  if (count <= 0) return [];
+  const logicals = new Set<number>();
+  const addSpread = (index: number) => {
+    for (const page of spreadIndexes(
+      index,
+      count,
+      settings.readingMode,
+      isolateCover.value,
+    )) {
+      logicals.add(page);
+    }
+  };
+  if (settings.readingMode === "scroll") {
+    const view = translationTargetPages.value;
+    const lo = view.length ? Math.min(...view) : pageIndex.value;
+    const hi = view.length ? Math.max(...view) : pageIndex.value;
+    for (let index = Math.max(0, lo - 2); index <= Math.min(count - 1, hi + 2); index += 1) {
+      logicals.add(index);
+    }
+  } else {
+    const shown = spreadIndexes(
+      pageIndex.value,
+      count,
+      settings.readingMode,
+      isolateCover.value,
+    );
+    if (!shown.length) return [];
+    addSpread(pageIndex.value);
+    const first = shown[0]!;
+    const last = shown[shown.length - 1]!;
+    if (first > 0) addSpread(first - 1);
+    if (last + 1 < count) addSpread(last + 1);
+  }
+  const physicals: number[] = [];
+  const seen = new Set<number>();
+  for (const logical of logicals) {
+    const physical = logicalToPhysical(logical);
+    if (seen.has(physical)) continue;
+    seen.add(physical);
+    physicals.push(physical);
+  }
+  return physicals;
+}
+
+async function requestNeededPageMeasures() {
+  const book = comic.value;
+  if (!book || !inTauri()) return;
+  const indexes = neededMeasurePhysicals().filter((physical) => {
+    const page = book.pages[physical];
+    return (
+      !!page &&
+      !(page.width > 0 && page.height > 0) &&
+      pageReadyToMeasure(physical) &&
+      !measureInflight.has(physical)
+    );
+  });
+  if (!indexes.length) return;
+  for (const index of indexes) measureInflight.add(index);
+  try {
+    const metrics = await invoke<PageMetric[]>("measure_pages", {
+      sessionId: book.sessionId,
+      indexes,
+    });
+    const current = comic.value;
+    if (!current || current.sessionId !== book.sessionId) return;
+    for (const metric of metrics) {
+      const page = current.pages[metric.index];
+      if (!page || !(metric.width > 0 && metric.height > 0)) continue;
+      page.width = metric.width;
+      page.height = metric.height;
+    }
+    if (measureTotal.value > 0) {
+      measureDone.value = countedMeasured(current.pages);
+    }
+  } catch {
+    // Session may have changed while probing.
+  } finally {
+    for (const index of indexes) measureInflight.delete(index);
+  }
+}
+
+async function stopBulkMeasure() {
+  measuring.value = false;
+  if (!inTauri()) return;
+  try {
+    await invoke("cancel_measure");
+  } catch {
+    // Already gone.
+  }
+}
+
 export async function ensureMeasure() {
   const book = comic.value;
-  if (!book || !inTauri() || extracting.value) return;
-  if (settings.readingMode !== "scroll") return;
+  if (!book || !inTauri()) return;
+  void requestNeededPageMeasures();
+  if (settings.readingMode !== "scroll") {
+    await stopBulkMeasure();
+    return;
+  }
+  if (extracting.value) return;
   measureTotal.value = book.pages.length;
   const known = countedMeasured(book.pages);
   measureDone.value = known;
@@ -3384,6 +3490,7 @@ export async function openComic(path: string) {
         }
         comic.value = info;
         extracting.value = info.extracting;
+        measureInflight.clear();
         resetExtractProgress(info.extracting ? info.pages.length : 0);
         if (info.extracting) {
           extractReadyFlags.value = Array.from({ length: info.pages.length }, () => false);
@@ -3479,6 +3586,8 @@ export async function closeComic() {
   scrollOffset.value = 0;
   extracting.value = false;
   resetExtractProgress(0);
+  measureInflight.clear();
+  void stopBulkMeasure();
   clearPageRotations();
   rotateGuide.value = false;
   bookmarks.value = [];
@@ -3962,6 +4071,22 @@ export async function boot() {
       void ensureMeasure();
     },
   );
+  watch(
+    () =>
+      [
+        comic.value?.sessionId,
+        pageIndex.value,
+        settings.readingMode,
+        splitDoublePages.value,
+        isolateCover.value,
+        scrollViewportPages.value.join(","),
+        extractDone.value,
+        extracting.value,
+      ] as const,
+    () => {
+      void requestNeededPageMeasures();
+    },
+  );
   // Remap logical index when open-direction flips while split is on (keep physical + half).
   watch(
     () => modeFit().direction,
@@ -4040,9 +4165,16 @@ export async function boot() {
     if (progress.total > 0 && extractReadyFlags.value.length !== progress.total) {
       extractReadyFlags.value = Array.from({ length: progress.total }, (_, i) => !!extractReadyFlags.value[i]);
     }
-    if (progress.index != null && progress.index >= 0) {
+    const readyIndexes = progress.indexes?.length
+      ? progress.indexes
+      : progress.index != null && progress.index >= 0
+        ? [progress.index]
+        : [];
+    if (readyIndexes.length) {
       const next = extractReadyFlags.value.slice();
-      next[progress.index] = true;
+      for (const index of readyIndexes) {
+        if (index >= 0 && index < next.length) next[index] = true;
+      }
       extractReadyFlags.value = next;
     }
     extractRunningIndex.value =

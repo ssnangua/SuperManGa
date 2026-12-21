@@ -3,7 +3,7 @@ pub(crate) mod cbz;
 pub(crate) mod epub;
 pub(crate) mod extract;
 pub(crate) mod folder;
-mod measure;
+pub(crate) mod measure;
 pub(crate) mod mobi;
 pub(crate) mod names;
 pub(crate) mod pdf;
@@ -117,6 +117,23 @@ impl Backend {
             Backend::Seven(book) => book.names.len(),
             Backend::Mobi(book) => book.ranges.len(),
             Backend::Cache(cache) => cache.len(),
+        }
+    }
+
+    /// Header size for one page. Cache pages that are still extracting return `None`.
+    pub fn probe_size_nowait(&self, index: usize) -> Option<(u32, u32)> {
+        match self {
+            Backend::Files(paths) => paths.get(index).and_then(|path| measure::file(path)),
+            Backend::Zip(book) => book.probe_one(index),
+            Backend::Seven(book) => book
+                .read(index)
+                .ok()
+                .and_then(|bytes| measure::bytes(&bytes).or_else(|| measure::reader(std::io::Cursor::new(bytes)))),
+            Backend::Mobi(book) => book
+                .read(index)
+                .ok()
+                .and_then(|bytes| measure::reader(std::io::Cursor::new(bytes))),
+            Backend::Cache(cache) => cache.try_path(index).and_then(|path| measure::file(&path)),
         }
     }
 }
@@ -442,7 +459,11 @@ fn open_pdf(
     {
         let state = app.state::<crate::state::AppState>();
         if let Some(session) = crate::state::lock(&state.session).as_ref() {
-            session.backend.cancel();
+            // Only this PDF's in-flight extract/rasterize must stop before the
+            // sibling-mode cache dir is deleted. Other books keep their sessions.
+            if session.path == *path {
+                session.backend.cancel();
+            }
         }
     }
     // Drop the other mode's cache so a setting flip never reuses stale pages.
@@ -668,6 +689,40 @@ fn open_rar(
     start_cache(app, path, rels, locale, session_id, &key, &[], move |job| {
         rar::extract(archive_path, names, password, &job);
     })
+}
+
+pub fn cancel_measure(app: &AppHandle) {
+    app.state::<crate::state::AppState>()
+        .measuring
+        .store(0, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn measure_pages(
+    app: AppHandle,
+    session_id: u64,
+    indexes: Vec<usize>,
+) -> Result<Vec<measure::PageMetric>, String> {
+    let backend = {
+        let state = app.state::<crate::state::AppState>();
+        let guard = crate::state::lock(&state.session);
+        let session = guard.as_ref().ok_or_else(|| "no comic".to_string())?;
+        if session.id != session_id {
+            return Err("stale comic".to_string());
+        }
+        session.backend.clone()
+    };
+    let mut pages = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for index in indexes {
+        if !seen.insert(index) || index >= backend.page_count() {
+            continue;
+        }
+        if let Some(size) = backend.probe_size_nowait(index) {
+            pages.push(measure::metric(session_id, index, size, None));
+        }
+    }
+    measure::emit_batch(&app, session_id, pages.clone());
+    Ok(pages)
 }
 
 pub fn start_measure(app: AppHandle, session_id: u64) -> Result<(), String> {

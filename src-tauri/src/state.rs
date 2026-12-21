@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -5,6 +6,7 @@ use crate::archive::{Backend, PageDto};
 
 pub struct Session {
     pub id: u64,
+    pub path: PathBuf,
     pub pages: Vec<PageDto>,
     pub backend: Arc<Backend>,
 }

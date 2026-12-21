@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use super::names::{join_extract_path, plan_extract_names};
 
-pub const CACHE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 /// Bump when on-disk comic-cache layout or manifest fields change.
 pub const CACHE_MANIFEST_VERSION: u32 = 1;
 
@@ -343,53 +342,6 @@ pub fn publish(work_dir: &Path, final_dir: &Path, files: &[String]) -> Result<()
 
 pub fn file_names(originals: &[String]) -> Vec<String> {
     plan_extract_names(originals)
-}
-
-fn dir_size(path: &Path) -> u64 {
-    let mut total = 0;
-    let Ok(entries) = fs::read_dir(path) else {
-        return 0;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            total += dir_size(&path);
-        } else {
-            total += entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-        }
-    }
-    total
-}
-
-pub fn evict(root: &Path, keep: &Path) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    let mut dirs = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() || path == keep {
-            continue;
-        }
-        let modified = entry
-            .metadata()
-            .ok()
-            .and_then(|meta| meta.modified().ok())
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|duration| duration.as_secs())
-            .unwrap_or(0);
-        dirs.push((modified, dir_size(&path), path));
-    }
-    let mut total: u64 = dirs.iter().map(|(_, size, _)| size).sum();
-    dirs.sort_by_key(|(modified, _, _)| *modified);
-    for (_, size, path) in dirs {
-        if total <= CACHE_LIMIT {
-            break;
-        }
-        if fs::remove_dir_all(&path).is_ok() {
-            total = total.saturating_sub(size);
-        }
-    }
 }
 
 #[cfg(test)]

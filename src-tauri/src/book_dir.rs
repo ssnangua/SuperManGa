@@ -848,7 +848,6 @@ impl CoverCacheJob {
             fs::remove_dir_all(&work_dir).map_err(|err| err.to_string())?;
         }
         fs::create_dir_all(&work_dir).map_err(|err| err.to_string())?;
-        comic_cache::evict(cache_root, &work_dir);
         Ok(Self {
             app,
             cache: Arc::new(comic_cache::CacheBackend::new(count)),

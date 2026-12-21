@@ -116,8 +116,11 @@ fn pack_work_dir(
         return Err(err_no_images(locale));
     }
     emit_progress(app, source_path, "packing", 0, total, None);
+    let mut last_pack = std::time::Instant::now();
     pack_cbz_files(&files, dest, encrypt, &mut |done| {
-        emit_progress(app, source_path, "packing", done, total, None);
+        if crate::archive::measure::progress_due(&mut last_pack, done >= total) {
+            emit_progress(app, source_path, "packing", done, total, None);
+        }
     })?;
     Ok(())
 }

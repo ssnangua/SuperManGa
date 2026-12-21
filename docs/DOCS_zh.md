@@ -353,7 +353,7 @@ flowchart LR
 
 ### A) 打开漫画流程
 
-UI 调用 `open_path` → Rust 按扩展名选择 backend → 列出页面 → 必要时后台解压 / 栅格化 → 前端用 `protocol_origin` + 页索引加载图片。尺寸可异步 `start_measure` 补全。RAR / CBR / 实体 7z / PDF / 需抽取的 MOBI 在 `comic-cache/` 完整有效时，用清单里的落盘路径和缓存页打开。
+UI 调用 `open_path` → Rust 按扩展名选择 backend → 列出页面 → 必要时后台解压 / 栅格化 → 前端用 `protocol_origin` + 页索引加载图片。解压只写出页面文件；`extract-progress` 约每秒 24 次上报。量尺寸在显示需要时进行：单页 / 双页对当前页和预取邻页调用 `measure_pages`；滚动模式在解压完成后后台 `start_measure` 补全书尺寸，视口附近仍可先按需测量。RAR / CBR / 实体 7z / PDF / 需抽取的 MOBI 在 `comic-cache/` 完整有效时，用清单里的落盘路径和缓存页打开。
 
 ```mermaid
 sequenceDiagram
@@ -380,13 +380,17 @@ sequenceDiagram
   ARC-->>PROT: image bytes
   PROT-->>UI: image/*
 
-  opt 需要量尺寸
+  opt 单页 / 双页：当前页与预取邻页需要尺寸
+    UI->>CMD: measure_pages(sessionId, indexes)
+    CMD-->>UI: page-metrics 事件（宽高）
+  end
+  opt 滚动模式且解压已完成：全书尺寸
     UI->>CMD: start_measure(sessionId)
-    CMD-->>UI: page-metric 事件（宽高）
+    CMD-->>UI: page-metrics 事件（宽高）
   end
 ```
 
-**支持打开：** 文件夹；`.zip` / `.cbz`；`.rar` / `.cbr`；实体 `.7z`；`.epub`；`.pdf`；无 DRM 的 `.mobi` / `.azw3` / `.azw`（不支持 KFX）。RAR/CBR/7z/PDF 等会解到或渲染到本地缓存，并上报解压进度；已就绪的页可先看。`comic-cache/{书名}-{hash}/` 尽量保留压缩包内相对路径和目录层级（与转 CBZ 同一套落盘规则）；路径不安全或互相覆盖时退回编号名。目录内 `manifest.json` 含 `version`（当前为 `1`）、`complete` 和按页序排列的 `files`；版本对不上、未完成或缺页时视为缓存无效并重新抽取。
+**支持打开：** 文件夹；`.zip` / `.cbz`；`.rar` / `.cbr`；实体 `.7z`；`.epub`；`.pdf`；无 DRM 的 `.mobi` / `.azw3` / `.azw`（不支持 KFX）。凡需解压、抽取或栅格化到本地缓存的类型（RAR/CBR、实体 7z、PDF、不能随机读取的 MOBI 等）都走同一套流程：只写出页面文件，解压进度约每秒上报 24 次；已就绪的页可先看。`comic-cache/{书名}-{hash}/` 尽量保留压缩包内相对路径和目录层级（与转 CBZ 同一套落盘规则）；路径不安全或互相覆盖时退回编号名。目录内 `manifest.json` 含 `version`（当前为 `1`）、`complete` 和按页序排列的 `files`；版本对不上、未完成或缺页时视为缓存无效并重新抽取。完整缓存会一直保留，直到在设置里手动清除漫画缓存。
 
 换书 / 关闭时：Rust `open_path` 会 `cancel` 上一会话的 archive backend；前端 `releaseReaderSessionResources()` 清空重采样 LRU、页面源 ImageBitmap、放大镜帧、神经超分队列/内存缓存，并取消 OCR（避免连开多本时 WebView 内存涨到崩溃）。
 
@@ -691,12 +695,12 @@ node scripts/check-i18n.mjs
 ### 阅读格式摘要
 
 - 文件夹、`.zip`、`.cbz`、`.epub`：打开即可翻页；EPUB 按 spine 抽图（偏固定版式漫画），几乎无图的文字 EPUB 会提示找不到图片。
-- `.rar`、`.cbr`、实体 `.7z`、`.pdf`：解压 / 渲染到缓存并显示进度。缓存目录保留压缩包层级；清单版本不匹配则重新抽取。缓存完整有效时，打开阅读直接读缓存页。
-- `.mobi` / `.azw3` / `.azw`：无 DRM 按资源区抽图；有 DRM 明确拒绝。不支持 KFX。
+- `.rar`、`.cbr`、实体 `.7z`、`.pdf`，以及不能随机读取的 `.mobi` / `.azw3` / `.azw`：解压 / 抽取 / 渲染到缓存，进度约每秒上报 24 次。解压只写出页面文件；量尺寸按阅读模式在显示时按需进行。缓存目录保留压缩包层级；清单版本不匹配则重新抽取。缓存完整有效时，打开阅读直接读缓存页。
+- `.mobi` / `.azw3` / `.azw`：无 DRM 且可随机读取时直接按资源区抽图；不能随机读取时走上面的缓存抽取。有 DRM 明确拒绝。不支持 KFX。
 
 批量转 `.cbz` 见 [§4 H) 工具](#h-工具批量转换为-cbz)。
 
-解压类进度在底部进度条用 warning 色段显示（优先级：超分/翻译 → 解压 → 量尺寸）。
+解压类进度在底部进度条用 warning 色段显示（优先级：超分/翻译 → 解压 → 量尺寸）。进度事件限频，避免堵住界面。单页 / 双页按渲染与预取按需量尺寸；滚动模式在后台补全书尺寸，视口页可先量。
 
 ### UnRAR
 

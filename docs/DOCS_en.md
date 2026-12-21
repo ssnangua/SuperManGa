@@ -353,7 +353,7 @@ flowchart LR
 
 ### A) Open-comic flow
 
-UI invokes `open_path` → Rust picks a backend by extension → lists pages → optionally extracts / rasterizes in the background → frontend loads images via `protocol_origin` + page index. Dimensions may be filled later with `start_measure`. For RAR / CBR / solid 7z / PDF / extract-backed MOBI, a complete valid `comic-cache/` opens from the manifest paths and cached pages.
+UI invokes `open_path` → Rust picks a backend by extension → lists pages → optionally extracts / rasterizes in the background → frontend loads images via `protocol_origin` + page index. Extract only writes page files; `extract-progress` is emitted about 24 times per second. Dimensions are measured when display needs them: single / double page calls `measure_pages` for the current spread and prefetch neighbors; scroll mode runs `start_measure` in the background after extract finishes, and can still measure viewport pages on demand first. For RAR / CBR / solid 7z / PDF / extract-backed MOBI, a complete valid `comic-cache/` opens from the manifest paths and cached pages.
 
 ```mermaid
 sequenceDiagram
@@ -380,13 +380,17 @@ sequenceDiagram
   ARC-->>PROT: image bytes
   PROT-->>UI: image/*
 
-  opt Need dimensions
+  opt Single / double: current spread and prefetch neighbors need sizes
+    UI->>CMD: measure_pages(sessionId, indexes)
+    CMD-->>UI: page-metrics events (width/height)
+  end
+  opt Scroll mode after extract: full-book sizes
     UI->>CMD: start_measure(sessionId)
-    CMD-->>UI: page-metric events (width/height)
+    CMD-->>UI: page-metrics events (width/height)
   end
 ```
 
-**Openable:** folders; `.zip` / `.cbz`; `.rar` / `.cbr`; solid `.7z`; `.epub`; `.pdf`; DRM-free `.mobi` / `.azw3` / `.azw` (no KFX). RAR/CBR/7z/PDF extract or render into cache with progress; ready pages can be viewed early. `comic-cache/{name}-{hash}/` keeps archive-relative paths and folder structure when possible (same on-disk naming as convert-to-CBZ); unsafe or colliding paths fall back to numbered names. `manifest.json` stores `version` (currently `1`), `complete`, and page-ordered `files`. A mismatched version, incomplete flag, or missing page marks the cache invalid and triggers a fresh extract.
+**Openable:** folders; `.zip` / `.cbz`; `.rar` / `.cbr`; solid `.7z`; `.epub`; `.pdf`; DRM-free `.mobi` / `.azw3` / `.azw` (no KFX). Every format that must extract, pull, or rasterize into local cache (RAR/CBR, solid 7z, PDF, MOBI that cannot be read randomly, and similar) uses the same path: extract only writes page files, progress is emitted about 24 times per second, and ready pages can be viewed early. `comic-cache/{name}-{hash}/` keeps archive-relative paths and folder structure when possible (same on-disk naming as convert-to-CBZ); unsafe or colliding paths fall back to numbered names. `manifest.json` stores `version` (currently `1`), `complete`, and page-ordered `files`. A mismatched version, incomplete flag, or missing page marks the cache invalid and triggers a fresh extract. Completed caches stay until comic cache is cleared manually in Settings.
 
 On book switch / close: Rust `open_path` cancels the previous archive backend; the frontend `releaseReaderSessionResources()` clears the resample LRU, page-source ImageBitmaps, magnifier frames, neural queue/memory cache, and cancels OCR (so opening many books in a row does not balloon WebView memory into a crash).
 
@@ -691,12 +695,12 @@ Translation target languages are not limited to UI locales (OCR / translation ma
 ### Format summary
 
 - Folders, `.zip`, `.cbz`, `.epub`: ready to page after open; EPUB pulls spine images (fixed-layout manga style); text-heavy EPUBs with almost no images report missing art.
-- `.rar`, `.cbr`, solid `.7z`, `.pdf`: extract / render into cache with progress. Cache dirs keep archive folders; a mismatched manifest version triggers a fresh extract. A complete valid cache opens the book from the cached pages.
-- `.mobi` / `.azw3` / `.azw`: DRM-free resource-region images; DRM is rejected explicitly. No KFX.
+- `.rar`, `.cbr`, solid `.7z`, `.pdf`, and `.mobi` / `.azw3` / `.azw` that cannot be read randomly: extract / pull / render into cache with progress about 24 times per second. Extract only writes page files; dimensions are measured on demand for the current reading mode. Cache dirs keep archive folders; a mismatched manifest version triggers a fresh extract. A complete valid cache opens the book from the cached pages.
+- `.mobi` / `.azw3` / `.azw`: DRM-free books that support random reads pull resource-region images directly; books that cannot be read randomly use the cache extract above. DRM is rejected explicitly. No KFX.
 
 Batch convert to `.cbz` is covered under [§4 H) Tools](#h-tools-batch-convert-to-cbz).
 
-Extract progress is shown as warning-colored seek segments (priority: neural/translate → extract → measure).
+Extract progress is shown as warning-colored seek segments (priority: neural/translate → extract → measure). Progress events are rate-limited so they do not stall the UI. Single / double page measures sizes when rendering or prefetching; scroll mode fills the full book in the background and can measure viewport pages first.
 
 ### UnRAR
 

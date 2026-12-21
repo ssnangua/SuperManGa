@@ -27,6 +27,14 @@ impl ZipBook {
         Ok(bytes)
     }
 
+    pub fn probe_one(&self, index: usize) -> Option<(u32, u32)> {
+        let file = File::open(&self.path).ok()?;
+        let mut archive = ZipArchive::new(BufReader::new(file)).ok()?;
+        let zip_index = *self.indices.get(index)?;
+        let entry = open_entry(&mut archive, zip_index, self.password.as_deref()).ok()?;
+        measure::reader(entry)
+    }
+
     pub fn probe_all(
         &self,
         session_id: u64,

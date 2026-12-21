@@ -159,6 +159,8 @@ pub fn run() {
             commands::open_path,
             commands::try_archive_passwords,
             commands::start_measure,
+            commands::measure_pages,
+            commands::cancel_measure,
             commands::set_extract_priority,
             commands::load_bookmarks,
             commands::save_bookmarks,
