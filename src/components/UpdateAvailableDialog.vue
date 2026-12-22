@@ -4,7 +4,8 @@ import { computed } from "vue";
 
 import {
   dismissUpdateUi,
-  openUpdateDownloadPage,
+  quitAndInstallUpdate,
+  startUpdateDownload,
   updateUi,
 } from "../lib/updateCheck";
 import AppModal from "./AppModal.vue";
@@ -27,6 +28,20 @@ const availableOpen = computed({
   },
 });
 
+const downloadingOpen = computed({
+  get: () => updateUi.phase === "downloading",
+  set: () => {
+    /* Download cannot be dismissed mid-request. */
+  },
+});
+
+const readyOpen = computed({
+  get: () => updateUi.phase === "ready",
+  set: (value) => {
+    if (!value && updateUi.phase === "ready") dismissUpdateUi();
+  },
+});
+
 const infoOpen = computed({
   get: () => updateUi.phase === "info",
   set: (value) => {
@@ -34,10 +49,16 @@ const infoOpen = computed({
   },
 });
 
-async function goDownload() {
-  const url = updateUi.htmlUrl;
-  dismissUpdateUi();
-  await openUpdateDownloadPage(url);
+const useReleasePage = computed(() => !updateUi.inAppUpdate);
+
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024)
+    return `${(size / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
+  if (size < 1024 * 1024 * 1024) {
+    return `${(size / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+  }
+  return `${(size / (1024 * 1024 * 1024)).toFixed(1).replace(/\.0$/, "")} GB`;
 }
 </script>
 
@@ -68,13 +89,78 @@ async function goDownload() {
     panel-class="update-available-dialog"
   >
     <p class="update-available-text">
-      {{ t("updateAvailablePrefix") }}{{ updateUi.latestVersion
-      }}{{ t("updateAvailableSuffix") }}
+      <template v-if="updateUi.inAppUpdate">
+        {{ t("updateAvailablePrefix") }}{{ updateUi.latestVersion
+        }}{{ t("updateAvailableAskSuffix") }}
+      </template>
+      <template v-else-if="updateUi.windowsPortable">
+        {{ t("updateAvailablePrefix") }}{{ updateUi.latestVersion
+        }}{{ t("updatePortableSuffix") }}
+      </template>
+      <template v-else>
+        {{ t("updateAvailablePrefix") }}{{ updateUi.latestVersion
+        }}{{ t("updateAvailableSuffix") }}
+      </template>
     </p>
     <template #footer>
       <div class="app-modal-actions end">
         <AppButton plain @click="dismissUpdateUi">{{ t("later") }}</AppButton>
-        <AppButton type="primary" @click="goDownload">{{ t("goToDownload") }}</AppButton>
+        <AppButton type="primary" @click="void startUpdateDownload()">
+          {{ useReleasePage ? t("updateOpenDownloadPage") : t("updateDownload") }}
+        </AppButton>
+      </div>
+    </template>
+  </AppModal>
+
+  <AppModal
+    v-model="downloadingOpen"
+    :title="t('updateDownloadingTitle')"
+    :mask-closable="false"
+    :close-on-esc="false"
+    :show-close-button="false"
+    :body-scroll="false"
+    max-width="400px"
+    panel-class="update-downloading-dialog"
+  >
+    <div class="update-download-progress-wrap">
+      <progress
+        class="update-download-progress-bar"
+        :value="updateUi.downloadPercent"
+        max="100"
+      />
+      <p class="update-available-text update-download-progress-meta">
+        <span class="update-download-percent">{{ updateUi.downloadPercent }}%</span>
+        <template v-if="updateUi.downloadTotal > 0">
+          {{ formatFileSize(updateUi.downloadTransferred) }} /
+          {{ formatFileSize(updateUi.downloadTotal) }}
+        </template>
+        <template v-else-if="updateUi.downloadTransferred > 0">
+          {{ t("updateDownloadedLabel") }}
+          {{ formatFileSize(updateUi.downloadTransferred) }}
+        </template>
+      </p>
+      <p class="update-download-hint">{{ t("updateDownloadHint") }}</p>
+    </div>
+  </AppModal>
+
+  <AppModal
+    v-model="readyOpen"
+    :title="t('updateReadyTitle')"
+    :mask-closable="true"
+    :body-scroll="false"
+    max-width="420px"
+    panel-class="update-ready-dialog"
+  >
+    <p class="update-available-text">
+      {{ t("updateReadyPrefix") }}{{ updateUi.latestVersion
+      }}{{ t("updateReadySuffix") }}
+    </p>
+    <template #footer>
+      <div class="app-modal-actions end">
+        <AppButton plain @click="dismissUpdateUi">{{ t("later") }}</AppButton>
+        <AppButton type="primary" @click="void quitAndInstallUpdate()">
+          {{ t("updateQuitAndInstall") }}
+        </AppButton>
       </div>
     </template>
   </AppModal>
@@ -114,6 +200,7 @@ async function goDownload() {
 .update-info-message {
   margin: 0;
   font-size: 13px;
+  line-height: 1.5;
 }
 
 .update-info-detail {
@@ -146,5 +233,48 @@ async function goDownload() {
   overflow: auto;
   user-select: text;
 }
-</style>
 
+.update-download-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-download-progress-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+
+.update-download-progress-bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.update-download-progress-bar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+.update-download-progress-bar::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.update-download-progress-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.update-download-percent {
+  color: var(--accent);
+  margin-right: 0.35em;
+}
+
+.update-download-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+</style>

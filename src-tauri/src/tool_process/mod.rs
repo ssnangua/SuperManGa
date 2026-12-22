@@ -277,7 +277,10 @@ pub fn create_host_window(app: &AppHandle, spec: &ToolSpec, req: &ToolRequest) -
     if spec.id == CONVERT.id {
         builder = builder.always_on_top(true);
     }
-    let window = builder.build().map_err(|err| err.to_string())?;
+    let window = builder
+        .initialization_script(crate::window_state::ui_boot_script(app))
+        .build()
+        .map_err(|err| err.to_string())?;
     crate::window_state::restore_named_window(
         app,
         &window,

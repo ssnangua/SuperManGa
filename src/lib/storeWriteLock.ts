@@ -1,7 +1,6 @@
 /**
- * Serialize all writers of the shared `reader.json` store within this process.
- * Cross-process safety still requires reload-before-save; this only stops
- * persistSettings / persistWindowState from interleaving reload+save here.
+ * Serialize writers of the shared `reader.json` store within this process.
+ * Cross-process safety is the backend lock around each read-merge-write.
  */
 
 let chain: Promise<void> = Promise.resolve();

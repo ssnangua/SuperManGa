@@ -34,9 +34,18 @@ OS에 맞는 `v1.3.11` 패키지를 선택하세요. 전체 버전은 [Releases]
 
 | OS | 다운로드 | 최소 OS |
 | --- | --- | --- |
-| Windows | [![Portable x64](https://img.shields.io/badge/Portable-x64-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMy40NDkgOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-windows-x64.zip) | Windows 10+ |
+| Windows | [![Setup x64](https://img.shields.io/badge/Setup-x64-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMy40NDkgOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-windows-x64-setup.exe) [![Portable x64](https://img.shields.io/badge/Portable-x64-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMy40NDkgOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-windows-x64.zip) | Windows 10+ |
 | macOS | [![DMG Apple Silicon](https://img.shields.io/badge/DMG-Apple%20Silicon-black?logo=apple&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-macos-arm64.dmg) [![DMG Intel x64](https://img.shields.io/badge/DMG-Intel%20x64-black?logo=apple&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-macos-x64.dmg) | macOS 10.15+（Apple Silicon은 11+） |
 | Linux | [![deb arm64](https://img.shields.io/badge/deb-arm64-A80030?logo=debian&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-linux-arm64.deb) [![deb x64](https://img.shields.io/badge/deb-x64-A80030?logo=debian&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-linux-x64.deb) | Ubuntu 22.04+ / Debian 12+ |
+
+<details>
+<summary>Windows 설치 및 사용</summary>
+
+- **설치판:** `SuperManGa-*-windows-x64-setup.exe`를 실행해 현재 사용자용으로 설치합니다. 설치판은 앱 안에서 업데이트를 확인하고, 새 설치 파일을 받아 설치할 수 있습니다.
+- **포터블:** `SuperManGa-*-windows-x64.zip`을 풀고 `SuperManGa.exe`를 실행합니다. 포터블은 새 버전이 있으면 다운로드 페이지만 안내하며, 앱 안에서 설치하지 않습니다.
+- 시작할 때 WebView2가 없다고 나오면 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)을 설치하세요. 설치판은 런타임 설치를 안내할 수 있고, 포터블은 직접 설치해야 합니다.
+
+</details>
 
 <details>
 <summary>macOS 설치 및 사용</summary>
@@ -74,8 +83,8 @@ sudo apt install ./SuperManGa-*-linux-arm64.deb
 
 기본 데이터 디렉터리:
 
-- **Windows**: 실행 파일과 같은 위치의 `SuperManGaData/`
-- **macOS** / **Linux**: 시스템 앱 데이터 폴더 아래의 `SuperManGaData/`
+- **Windows 포터블**: 실행 파일과 같은 위치의 `SuperManGaData/`
+- **Windows 설치판** / **macOS** / **Linux**: 시스템 앱 데이터 폴더 아래의 `SuperManGaData/`
 
 데이터 팩을 넣은 뒤 데이터 디렉터리는 다음 형태여야 합니다:
 

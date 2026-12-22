@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { reactive } from "vue";
 import { i18n } from "../i18n";
@@ -12,9 +13,31 @@ export type UpdateCheckResult = {
   currentVersion: string;
   latestVersion: string;
   htmlUrl: string;
+  inAppUpdate?: boolean;
+  installerUrl?: string | null;
+  installerName?: string | null;
+  installerBytes?: number | null;
 };
 
-export type UpdateUiPhase = "idle" | "checking" | "available" | "info";
+export type AppUpdateKind = {
+  windows: boolean;
+  installed: boolean;
+  inAppUpdate: boolean;
+};
+
+export type UpdateDownloadProgress = {
+  percent: number;
+  transferred: number;
+  total: number;
+};
+
+export type UpdateUiPhase =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "ready"
+  | "info";
 
 export const updateUi = reactive({
   phase: "idle" as UpdateUiPhase,
@@ -24,9 +47,18 @@ export const updateUi = reactive({
   infoMessage: "",
   /** Optional technical detail (e.g. HTTP error); shown behind a disclosure. */
   infoDetail: "",
+  /** Installed Windows build: download + quit-and-install in app. */
+  inAppUpdate: false,
+  windowsPortable: false,
+  downloadPercent: 0,
+  downloadTransferred: 0,
+  downloadTotal: 0,
 });
 
+let progressUnlisten: UnlistenFn | null = null;
+
 export function dismissUpdateUi() {
+  if (updateUi.phase === "checking" || updateUi.phase === "downloading") return;
   updateUi.phase = "idle";
 }
 
@@ -48,9 +80,25 @@ export async function openUpdateDownloadPage(url?: string) {
   await openUrl(target);
 }
 
+async function refreshUpdateKind() {
+  if (!inTauri()) {
+    updateUi.inAppUpdate = false;
+    updateUi.windowsPortable = false;
+    return;
+  }
+  try {
+    const kind = await invoke<AppUpdateKind>("app_update_kind");
+    updateUi.windowsPortable = kind.windows && !kind.installed;
+    if (!kind.inAppUpdate) updateUi.inAppUpdate = false;
+  } catch {
+    updateUi.windowsPortable = false;
+  }
+}
+
 function showAvailable(result: UpdateCheckResult) {
   updateUi.latestVersion = result.latestVersion;
   updateUi.htmlUrl = result.htmlUrl || GITHUB_RELEASES_LATEST_URL;
+  updateUi.inAppUpdate = !!result.inAppUpdate;
   updateUi.phase = "available";
 }
 
@@ -82,6 +130,62 @@ function invokeErrorText(err: unknown): string {
   return text && text !== "[object Object]" ? text : "";
 }
 
+async function ensureProgressListen() {
+  if (progressUnlisten || !inTauri()) return;
+  progressUnlisten = await listen<UpdateDownloadProgress>(
+    "app-update-progress",
+    (event) => {
+      if (updateUi.phase !== "downloading") return;
+      const payload = event.payload;
+      updateUi.downloadPercent = Math.min(
+        100,
+        Math.max(0, Math.round(payload.percent || 0)),
+      );
+      updateUi.downloadTransferred = Math.max(0, payload.transferred || 0);
+      updateUi.downloadTotal = Math.max(0, payload.total || 0);
+    },
+  );
+}
+
+export async function startUpdateDownload() {
+  if (!updateUi.inAppUpdate) {
+    const url = updateUi.htmlUrl;
+    dismissUpdateUi();
+    await openUpdateDownloadPage(url);
+    return;
+  }
+  updateUi.phase = "downloading";
+  updateUi.downloadPercent = 0;
+  updateUi.downloadTransferred = 0;
+  updateUi.downloadTotal = 0;
+  await ensureProgressListen();
+  try {
+    await invoke<string>("download_app_update", {
+      network: downloadNetworkConfig(),
+    });
+    updateUi.downloadPercent = 100;
+    updateUi.phase = "ready";
+  } catch (err) {
+    showInfo(
+      i18n.global.t("updateDownloadFailed"),
+      i18n.global.t("updateDownloadFailedHint"),
+      invokeErrorText(err),
+    );
+  }
+}
+
+export async function quitAndInstallUpdate() {
+  try {
+    await invoke("install_app_update");
+  } catch (err) {
+    showInfo(
+      i18n.global.t("updateInstallFailed"),
+      i18n.global.t("updateInstallFailedHint"),
+      invokeErrorText(err),
+    );
+  }
+}
+
 /** Silent startup check: only opens the download prompt when a newer release exists. */
 export async function checkUpdateOnStartup(): Promise<void> {
   if (!inTauri() || !settings.checkUpdateOnStartup) return;
@@ -93,6 +197,7 @@ export async function checkUpdateOnStartup(): Promise<void> {
     window.setTimeout(resolve, 1500);
   });
   try {
+    await refreshUpdateKind();
     const result = await fetchUpdateCheck();
     if (result.updateAvailable) showAvailable(result);
   } catch {
@@ -102,14 +207,26 @@ export async function checkUpdateOnStartup(): Promise<void> {
 
 /** Manual check from the Help menu: show checking UI immediately, then the outcome. */
 export async function checkForUpdates(): Promise<void> {
-  if (updateUi.phase === "checking") return;
+  if (updateUi.phase === "checking" || updateUi.phase === "downloading") return;
+  if (updateUi.phase === "ready") {
+    updateUi.phase = "ready";
+    return;
+  }
   if (!inTauri()) {
     showInfo(i18n.global.t("checkForUpdates"), i18n.global.t("desktopOnly"));
     return;
   }
   updateUi.phase = "checking";
   try {
+    await refreshUpdateKind();
     const result = await fetchUpdateCheck();
+    updateUi.inAppUpdate = !!result.inAppUpdate;
+    const pending = await invoke<boolean>("pending_app_update").catch(() => false);
+    if (pending && updateUi.inAppUpdate) {
+      updateUi.latestVersion = result.latestVersion || updateUi.latestVersion;
+      updateUi.phase = "ready";
+      return;
+    }
     if (result.updateAvailable) showAvailable(result);
     else showInfo(i18n.global.t("checkForUpdates"), i18n.global.t("updateUpToDate"));
   } catch (err) {

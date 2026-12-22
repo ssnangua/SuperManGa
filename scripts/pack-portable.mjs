@@ -33,12 +33,16 @@ const tauri = JSON.parse(
   readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"),
 );
 const version = tauri.version || pkg.version;
-const exeName = "supermanga.exe";
+const exeCandidates = ["SuperManGa.exe", "supermanga.exe"];
 
 const releaseDir = join(root, "src-tauri/target/release");
-const exePath = join(releaseDir, exeName);
-if (!existsSync(exePath)) {
-  console.error(`Missing ${exePath}. Run tauri build first.`);
+const exePath = exeCandidates
+  .map((name) => join(releaseDir, name))
+  .find((path) => existsSync(path));
+if (!exePath) {
+  console.error(
+    `Missing SuperManGa.exe / supermanga.exe in ${releaseDir}. Run tauri build first.`,
+  );
   process.exit(1);
 }
 

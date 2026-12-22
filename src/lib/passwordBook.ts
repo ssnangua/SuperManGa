@@ -1,7 +1,5 @@
 /** Shared password-book list helpers (exact strings; no trim on non-empty lines). */
 
-import type { Store } from "@tauri-apps/plugin-store";
-
 import { readPasswordBookFromDisk } from "./settingsStore";
 
 export function normalizePasswordBook(raw: unknown): string[] {
@@ -45,7 +43,7 @@ export function removePasswordValue(book: string[], password: string): string[] 
   return book.filter((entry) => entry !== password);
 }
 
-/** Reload store and read the shared top-level `passwordBook` from disk. */
-export async function readPasswordBookFromStore(store: Store): Promise<string[]> {
-  return normalizePasswordBook(await readPasswordBookFromDisk(store));
+/** Read the shared top-level `passwordBook` from disk. */
+export async function readPasswordBookFromDiskList(): Promise<string[]> {
+  return normalizePasswordBook(await readPasswordBookFromDisk());
 }

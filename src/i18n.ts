@@ -628,6 +628,22 @@ const messages = {
     updateAvailableTitle: "发现新版本",
     updateAvailablePrefix: "检测到新版本 ",
     updateAvailableSuffix: "。请前往下载页面获取新版本。",
+    updateAvailableAskSuffix: "，是否下载更新？",
+    updatePortableSuffix:
+      "。您当前使用的是便携版，不支持应用内更新，请前往下载页面获取新版本。",
+    updateDownload: "下载",
+    updateOpenDownloadPage: "打开下载页",
+    updateDownloadingTitle: "正在下载更新",
+    updateDownloadedLabel: "已下载",
+    updateDownloadHint: "下载完成后将提示安装。",
+    updateReadyTitle: "更新已就绪",
+    updateReadyPrefix: "新版本 ",
+    updateReadySuffix: " 已下载完成，是否退出并安装？",
+    updateQuitAndInstall: "退出并安装",
+    updateDownloadFailed: "下载失败",
+    updateDownloadFailedHint: "请检查网络连接或代理设置后重试。",
+    updateInstallFailed: "安装失败",
+    updateInstallFailedHint: "未能启动安装程序，请重新下载并手动安装。",
     goToDownload: "前往下载",
     bookmarkTitle: "书签",
     bookmarkUseCurrentPage: "更新为当前页",
@@ -1244,6 +1260,22 @@ const messages = {
     updateAvailableTitle: "發現新版本",
     updateAvailablePrefix: "偵測到新版本 ",
     updateAvailableSuffix: "。請前往下載頁面取得新版本。",
+    updateAvailableAskSuffix: "，是否下載更新？",
+    updatePortableSuffix:
+      "。您目前使用的是便攜版，不支援應用內更新，請前往下載頁面取得新版本。",
+    updateDownload: "下載",
+    updateOpenDownloadPage: "打開下載頁",
+    updateDownloadingTitle: "正在下載更新",
+    updateDownloadedLabel: "已下載",
+    updateDownloadHint: "下載完成後將提示安裝。",
+    updateReadyTitle: "更新已就緒",
+    updateReadyPrefix: "新版本 ",
+    updateReadySuffix: " 已下載完成，是否結束並安裝？",
+    updateQuitAndInstall: "結束並安裝",
+    updateDownloadFailed: "下載失敗",
+    updateDownloadFailedHint: "請檢查網路連線或代理設定後重試。",
+    updateInstallFailed: "安裝失敗",
+    updateInstallFailedHint: "未能啟動安裝程式，請重新下載並手動安裝。",
     goToDownload: "前往下載",
     bookmarkTitle: "書籤",
     bookmarkUseCurrentPage: "更新為目前頁",
@@ -1881,6 +1913,23 @@ const messages = {
     updateAvailablePrefix: "A newer version ",
     updateAvailableSuffix:
       " is available. Please download it from the release page.",
+    updateAvailableAskSuffix: ". Download the update?",
+    updatePortableSuffix:
+      " is available. This portable build cannot update in the app. Please get the new version from the download page.",
+    updateDownload: "Download",
+    updateOpenDownloadPage: "Open Download Page",
+    updateDownloadingTitle: "Downloading Update",
+    updateDownloadedLabel: "Downloaded",
+    updateDownloadHint: "You will be asked to install when the download finishes.",
+    updateReadyTitle: "Update Ready",
+    updateReadyPrefix: "Version ",
+    updateReadySuffix: " has been downloaded. Quit and install now?",
+    updateQuitAndInstall: "Quit and Install",
+    updateDownloadFailed: "Download Failed",
+    updateDownloadFailedHint: "Check your network connection or proxy settings, then try again.",
+    updateInstallFailed: "Install Failed",
+    updateInstallFailedHint:
+      "Could not start the installer. Download the update again and install it manually.",
     goToDownload: "Go to Download",
     bookmarkTitle: "Bookmark",
     bookmarkUseCurrentPage: "Use Current Page",
@@ -2518,6 +2567,23 @@ const messages = {
     updateAvailablePrefix: "新しいバージョン ",
     updateAvailableSuffix:
       " を検出しました。ダウンロードページから入手してください。",
+    updateAvailableAskSuffix: " を検出しました。更新をダウンロードしますか？",
+    updatePortableSuffix:
+      " を検出しました。ポータブル版はアプリ内更新に対応していないため、ダウンロードページから新しいバージョンを入手してください。",
+    updateDownload: "ダウンロード",
+    updateOpenDownloadPage: "ダウンロードページを開く",
+    updateDownloadingTitle: "更新をダウンロードしています",
+    updateDownloadedLabel: "ダウンロード済み",
+    updateDownloadHint: "ダウンロードが完了するとインストールを確認します。",
+    updateReadyTitle: "更新の準備ができました",
+    updateReadyPrefix: "新しいバージョン ",
+    updateReadySuffix: " のダウンロードが完了しました。終了してインストールしますか？",
+    updateQuitAndInstall: "終了してインストール",
+    updateDownloadFailed: "ダウンロードに失敗しました",
+    updateDownloadFailedHint: "ネットワーク接続またはプロキシ設定を確認してから再試行してください。",
+    updateInstallFailed: "インストールに失敗しました",
+    updateInstallFailedHint:
+      "インストーラーを起動できませんでした。再度ダウンロードして手動でインストールしてください。",
     goToDownload: "ダウンロードへ",
     bookmarkTitle: "ブックマーク",
     bookmarkUseCurrentPage: "現在のページに更新",
@@ -3149,6 +3215,23 @@ const messages = {
     updateAvailablePrefix: "새 버전 ",
     updateAvailableSuffix:
       "을(를) 확인했습니다. 다운로드 페이지에서 받아 주세요.",
+    updateAvailableAskSuffix: "을(를) 확인했습니다. 업데이트를 다운로드할까요?",
+    updatePortableSuffix:
+      "을(를) 확인했습니다. 포터블 버전은 앱 내 업데이트를 지원하지 않습니다. 다운로드 페이지에서 새 버전을 받아 주세요.",
+    updateDownload: "다운로드",
+    updateOpenDownloadPage: "다운로드 페이지 열기",
+    updateDownloadingTitle: "업데이트 다운로드 중",
+    updateDownloadedLabel: "다운로드됨",
+    updateDownloadHint: "다운로드가 끝나면 설치 여부를 묻습니다.",
+    updateReadyTitle: "업데이트 준비 완료",
+    updateReadyPrefix: "새 버전 ",
+    updateReadySuffix: " 다운로드가 끝났습니다. 종료하고 설치할까요?",
+    updateQuitAndInstall: "종료 후 설치",
+    updateDownloadFailed: "다운로드 실패",
+    updateDownloadFailedHint: "네트워크 연결 또는 프록시 설정을 확인한 뒤 다시 시도하세요.",
+    updateInstallFailed: "설치 실패",
+    updateInstallFailedHint:
+      "설치 프로그램을 시작하지 못했습니다. 다시 받은 뒤 직접 설치해 주세요.",
     goToDownload: "다운로드로 이동",
     bookmarkTitle: "책갈피",
     bookmarkUseCurrentPage: "현재 페이지로 업데이트",
@@ -3190,12 +3273,38 @@ const messages = {
 export type MessageSchema = (typeof messages)["zh-CN"];
 export type MessageKey = keyof MessageSchema;
 
+function readBootLocale(): Locale | null {
+  try {
+    const locale = (
+      window as Window & { __SUPERMANGA_BOOT__?: { locale?: string } }
+    ).__SUPERMANGA_BOOT__?.locale;
+    return isLocale(locale) ? locale : null;
+  } catch {
+    return null;
+  }
+}
+
 export const i18n = createI18n({
   legacy: false,
-  locale: detectSystemLocale(),
+  locale: readBootLocale() ?? detectSystemLocale(),
   fallbackLocale: "en",
   messages: messages as unknown as Record<string, MessageSchema>,
 });
+
+/** Apply `reader.json` locale from Rust boot inject when it is present. */
+export function applyBootLocale() {
+  const next = readBootLocale();
+  if (!next) return;
+  i18n.global.locale.value = next;
+  if (typeof document !== "undefined") document.documentElement.lang = next;
+}
+
+applyBootLocale();
+if (typeof window !== "undefined") {
+  (
+    window as Window & { __SUPERMANGA_APPLY_BOOT_LOCALE__?: () => void }
+  ).__SUPERMANGA_APPLY_BOOT_LOCALE__ = applyBootLocale;
+}
 
 declare module "vue-i18n" {
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type

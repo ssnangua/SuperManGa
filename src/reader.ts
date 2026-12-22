@@ -1,22 +1,21 @@
-import { computed, reactive, ref, toRaw, toRef, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { load, type Store } from "@tauri-apps/plugin-store";
-import { getCacheDir, getHistoryStorePath, getReaderStorePath } from "./lib/cacheDir";
 import {
   normalizePasswordBook,
   prependPassword,
 } from "./lib/passwordBook";
 import {
   STORE_KEY_APP,
-  STORE_KEY_HISTORY,
   STORE_KEY_LOCALE,
   STORE_KEY_PASSWORD_BOOK,
   STORE_KEY_READER,
   STORE_KEY_THEME,
+  readHistoryEntries,
+  readReaderStore,
 } from "./lib/settingsStore";
 import {
   isTranslationPipelineReady,
@@ -24,7 +23,7 @@ import {
 } from "./lib/ocr/availability";
 import { installedOcrAssetIds, requiredOcrAssetIdsForEngine } from "./lib/ocr/assets";
 import { normalizeTextDetectorId } from "./lib/ocr/detectors";
-import { clampSourceLangForOcrEngine, normalizeOcrEngineId } from "./lib/ocr/engines";
+import { normalizeOcrEngineId } from "./lib/ocr/engines";
 import type { OcrPageResult, OcrRegion } from "./lib/ocr/types";
 import {
   nearFocusTranslatePages,
@@ -33,31 +32,14 @@ import {
   translatePriorityForIndex,
 } from "./lib/ocr/translateQueue";
 import { installedNeuralIds, neuralRuntimeStatus } from "./lib/render/assets";
-import {
-  defaultTranslationSettings,
-  mergeTranslationSettings,
-  pickTranslationSessionPrefs,
-  stripTranslationSessionPrefs,
-} from "./lib/translation/defaults";
+import { pickTranslationSessionPrefs } from "./lib/translation/defaults";
 import { formatTranslationError, isTranslationErrorCode } from "./lib/translation/errors";
-import {
-  hydrateTranslationSecretsFromVault,
-  persistTranslationSecretsToVault,
-  stripTranslationSecretsForDisk,
-  syncAiApiKeyIntoVendorSlot,
-} from "./lib/translation/secrets";
-import type {
-  SharedTranslationSettings,
-  TranslationSessionPrefs,
-  TranslationSettings,
-} from "./lib/translation/types";
+import { hydrateTranslationSecretsFromVault } from "./lib/translation/secrets";
 import { detectSystemLocale, i18n, isLocale, type Locale } from "./i18n";
 import { buildChapters } from "./lib/chapters";
 import {
   cloneChapterRules,
   compileEnabledChapterRules,
-  createDefaultChapterRules,
-  resolveChapterRules,
   type ChapterFilenameRule,
 } from "./lib/chapterRules";
 import { pageUrl, setDemoUrls } from "./lib/pages";
@@ -71,23 +53,17 @@ import {
   remapLogicalIndexForDirection,
   type PageHalf,
 } from "./lib/pageSplit";
-import { spreadIndexes, spreadStart, type ReadingMode } from "./lib/spread";
+import { spreadIndexes, spreadStart } from "./lib/spread";
 import { ensureFocusTapGuard } from "./lib/focusTap";
 import { nudgeStageScroll, planStageStep, remainingStageScroll, stageOverflows, stepStageScroll } from "./lib/stagePointer";
-import { parseBookmarks, serializeBookmarks, type Bookmark } from "./lib/bookmarks";
-import { bindDisplayScale, screenScale } from "./lib/displayScale";
-import { withReaderJsonLock } from "./lib/readerJsonLock";
-import { withStoreWriteLock } from "./lib/storeWriteLock";
+import { parseBookmarks, serializeBookmarks } from "./lib/bookmarks";
+import { bindDisplayScale } from "./lib/displayScale";
 import { initWindowState, persistWindowState } from "./lib/windowState";
-import { applyDocumentTheme, readUiBoot } from "./lib/uiThemeHint";
 import {
   isNeuralProfile,
   neuralAssetId,
-  normalizeRenderProfile,
-  type RenderProfile,
 } from "./lib/render/profile";
 import {
-  NEURAL_TARGET_SIZE_DEFAULT,
   clearNeuralUpscaleCache,
   dropNeuralQueue,
   neuralBatchPaused,
@@ -107,795 +83,164 @@ import {
   notifySuccess,
   notifyWarning,
 } from "./lib/appToast";
-import { closeTopMaskModal, maskModalOpen } from "./lib/maskModal";
+import { closeTopMaskModal } from "./lib/maskModal";
 import {
-  DEFAULT_SHORTCUTS,
   FIXED_DEVTOOLS_ACCEL,
-  FIXED_LOGS_ACCEL,
-  acceleratorToDisplayText,
   keyboardEventToAccelerator,
-  isEditableShortcut,
   matchShortcutAction,
-  mergeShortcutBindings,
   normalizeAccelerator,
-  shortcutOverrides,
-  titleWithShortcut,
   type ShortcutActionId,
-  type ShortcutBindingMap,
 } from "./lib/shortcuts";
 
-export interface PageInfo {
-  name: string;
-  relPath: string;
-  width: number;
-  height: number;
-}
+export * from "./reader/types";
+export { inTauri } from "./reader/env";
+export { screenScale } from "./lib/displayScale";
+export * from "./reader/fits";
+export { ARCHIVE_EXTS, isOpenableComicPath } from "./reader/paths";
+export {
+  THUMB_SIZE_MAX,
+  THUMB_SIZE_MIN,
+  applyFileAssociations,
+  contextMenuLabel,
+  downloadNetworkConfig,
+  isShortcutAccelOccupied,
+  modeFit,
+  normalizeColorPercent,
+  normalizeFileAssociations,
+  pageColorFilter,
+  refreshShellIntegration,
+  reloadPasswordBookFromDisk,
+  reloadSettingsFromDisk,
+  resetColorAdjust,
+  resetShortcutBindings,
+  savePasswordBookList,
+  scrollStepPx,
+  setContextMenuEnabled,
+  setLocale,
+  setRenderProfile,
+  setShortcutBinding,
+  setTheme,
+  settings,
+  shortcutBindings,
+  shortcutDisplay,
+  syncAppNetworkConfig,
+  tipWithShortcut,
+  toggleMinimalist,
+  toggleTheme,
+  zoom,
+} from "./reader/settings";
+export {
+  clearHistory,
+  history,
+  refreshHistoryFromStore,
+  removeHistory,
+} from "./reader/history";
+export * from "./reader/ui";
+export * from "./reader/state";
 
-export interface Comic {
-  sessionId: number;
-  title: string;
-  path: string;
-  pages: PageInfo[];
-  extracting: boolean;
-  initialIndex: number | null;
-  protocolOrigin: string;
-}
-
-/** Per-comic reading view stored on the matching `history.json` entry. */
-export interface ComicViewPrefs {
-  readingMode: ReadingMode;
-  fitMode: FitMode;
-  fitFixedWidth: number;
-  fitOriginalScale: number;
-  direction: ReadingDirection;
-  zoom: number;
-  splitDoublePages: boolean;
-  isolateCover: boolean;
-  /** Omitted on older history rows; open then uses `reader.json` defaults. */
-  renderProfile?: RenderProfile;
-  brightness?: number;
-  contrast?: number;
-  saturation?: number;
-  textDetector?: string;
-  ocrEngine?: string;
-  sourceLang?: string;
-}
-
-export interface HistoryItem {
-  path: string;
-  index: number;
-  offset: number;
-  title: string;
-  /** Epoch ms of last progress save / close — merge keeps the newest. */
-  updatedAt: number;
-  /** Last reading view for this comic; omitted on older history rows. */
-  view?: ComicViewPrefs;
-}
-
-export type ReadingDirection = "ltr" | "rtl";
-
-export interface ModeFitSettings {
-  fitMode: FitMode;
-  fitFixedWidth: number;
-  fitOriginalScale: number;
-  direction: ReadingDirection;
-}
-
-export type ModeFits = Record<ReadingMode, ModeFitSettings>;
-
-export type ScrollTrackBehavior = "off" | "page" | "jump";
-export type SpreadAlign = "top" | "center" | "bottom";
-export type PlayScrollMode = "smooth" | "interval";
-export type PlayIntervalStepMode = "screen" | "custom";
-
-export const ASSOC_GROUPS = [
-  { id: "comic", labelKey: "assocComic", exts: ["cbz", "cbr"] },
-  { id: "archive", labelKey: "assocArchive", exts: ["zip", "rar", "7z"] },
-  { id: "ebook", labelKey: "assocEbook", exts: ["pdf", "epub", "mobi", "azw3", "azw"] },
-] as const;
-
-/**
- * Runtime shared prefs. Disk splits them: top-level `theme` / `passwordBook`,
- * `app` for process-wide options, and reader-oriented fields inside `reader`.
- */
-export interface AppSettings {
-  autoLoadHistory: boolean;
-  /** When true, check GitHub Releases on startup and prompt to download if newer. */
-  checkUpdateOnStartup: boolean;
-  /** When true, fetch remote data manifest.json on startup. */
-  fetchDataManifestOnStartup: boolean;
-  syncCurrentFile: boolean;
-  readSubfolder: boolean;
-  /** When true, PDF pages are rasterized via pdfium; when false, extract embedded images only. */
-  pdfRasterize: boolean;
-  /** Multi-rule filename chapter matching. */
-  chapterRules: ChapterFilenameRule[];
-  historyCount: number;
-  theme: ThemeName;
-  contextMenu: boolean;
-  fileAssociations: string[];
-  /** Overrides only; missing keys use DEFAULT_SHORTCUTS. */
-  shortcuts: Partial<Record<ShortcutActionId, string>>;
-  /** Shared translation config (session + text style live on `reader.translation`). */
-  translation: SharedTranslationSettings;
-  /**
-   * Display-only resolved data root. Never persist a non-empty value — custom
-   * paths live in the Rust locator; empty means “use launch default”.
-   */
-  cacheDir: string;
-  proxyEnabled: boolean;
-  proxyType: "http" | "socks5" | "socks4";
-  proxyHost: string;
-  proxyPort: number;
-  proxyUser: string;
-  proxyPass: string;
-  /** When true, try passwordBook before the file-password dialog. */
-  passwordBookEnabled: boolean;
-  /** Shared archive/PDF passwords (exact strings; not trimmed). */
-  passwordBook: string[];
-}
-
-/**
- * Reader view prefs stored in `reader.json` key `reader` with other reader fields.
- * Live peer reload keeps the in-memory view; disk still holds the last write.
- */
-export interface ReaderPrefs {
-  /** Active reading-stage color (mirrors `themeBackgroundColors[theme]`). */
-  backgroundColor: string;
-  /** Last reading-stage color per UI theme; survives theme toggles. */
-  themeBackgroundColors: { dark: string; light: string };
-  scrollDelta: number;
-  scrollTrack: ScrollTrackBehavior;
-  /** When false, hide stage scrollbars even if the page is larger than the canvas. */
-  showScrollbar: boolean;
-  smoothScroll: boolean;
-  playScrollMode: PlayScrollMode;
-  playSmoothStep: number;
-  playSmoothInterval: number;
-  playIntervalStep: number;
-  playIntervalStepMode: PlayIntervalStepMode;
-  playIntervalMs: number;
-  playAfterScrollPageMs: number;
-  playNoScrollPageMs: number;
-  /** Windowed sidebar width (px); persisted. */
-  sidebarWidth: number;
-  /** Windowed sidebar open/closed; persisted. Float reveal in overlay is separate. */
-  sidebarOpen: boolean;
-  readingMode: ReadingMode;
-  spreadGap: number;
-  stagePadX: number;
-  stagePadY: number;
-  /** When true, scale unequal-height pages in a spread to share the taller height. */
-  spreadEqualHeight: boolean;
-  spreadAlign: SpreadAlign;
-  minimalistShowSeek: boolean;
-  minimalistShowPage: boolean;
-  fullscreenShowSeek: boolean;
-  fullscreenShowPage: boolean;
-  fullscreenShowTime: boolean;
-  thumbShowIndex: boolean;
-  thumbShowName: boolean;
-  thumbSize: number;
-  /** Book-directory grid (independent from page-thumbnail toggles). */
-  bookDirThumbShowName: boolean;
-  bookDirThumbSize: number;
-  modeFits: ModeFits;
-  zoom: number;
-  minZoom: number;
-  maxZoom: number;
-  /** Windowed chrome overlay (hide titlebar/toolbar like fullscreen). */
-  minimalist: boolean;
-  /** Image render / enhance profile (classic, realtime, or neural:assetId). */
-  renderProfile: RenderProfile;
-  /** CSS filter percents; 100 = neutral. */
-  brightness: number;
-  contrast: number;
-  saturation: number;
-  /** Long-edge pixel target for neural upscale (also the skip threshold). */
-  neuralTargetSize: number;
-  /** Show shimmer overlay on a page while neural upscale is in flight. */
-  neuralShimmer: boolean;
-  /** Window-local translation picks + overlay text style. */
-  translation: TranslationSessionPrefs;
-}
-
-/**
- * Runtime bag = shared settings ∪ reader prefs (single reactive for UI).
- * `translation` is the full merged object; disk splits it across the two store keys.
- */
-export type Settings = Omit<AppSettings, "translation"> &
-  Omit<ReaderPrefs, "translation"> & {
-    translation: TranslationSettings;
-  };
-
-const TOP_LEVEL_PREF_KEYS = ["theme", "passwordBook"] as const;
-
-const APP_PREF_KEYS = [
-  "checkUpdateOnStartup",
-  "fetchDataManifestOnStartup",
-  "contextMenu",
-  "fileAssociations",
-  "translation",
-  "cacheDir",
-  "proxyEnabled",
-  "proxyType",
-  "proxyHost",
-  "proxyPort",
-  "proxyUser",
-  "proxyPass",
-] as const;
-
-/** Reader fields that other windows/processes should pick up on file-watch reload. */
-const READER_SHARED_KEYS = [
-  "autoLoadHistory",
-  "syncCurrentFile",
-  "readSubfolder",
-  "pdfRasterize",
-  "chapterRules",
-  "historyCount",
-  "shortcuts",
-  "passwordBookEnabled",
-] as const;
-
-const READER_PREFS_KEYS = [
-  "backgroundColor",
-  "themeBackgroundColors",
-  "scrollDelta",
-  "scrollTrack",
-  "showScrollbar",
-  "smoothScroll",
-  "playScrollMode",
-  "playSmoothStep",
-  "playSmoothInterval",
-  "playIntervalStep",
-  "playIntervalStepMode",
-  "playIntervalMs",
-  "playAfterScrollPageMs",
-  "playNoScrollPageMs",
-  "sidebarWidth",
-  "sidebarOpen",
-  "readingMode",
-  "spreadGap",
-  "stagePadX",
-  "stagePadY",
-  "spreadEqualHeight",
-  "spreadAlign",
-  "minimalistShowSeek",
-  "minimalistShowPage",
-  "fullscreenShowSeek",
-  "fullscreenShowPage",
-  "fullscreenShowTime",
-  "thumbShowIndex",
-  "thumbShowName",
-  "thumbSize",
-  "bookDirThumbShowName",
-  "bookDirThumbSize",
-  "modeFits",
-  "zoom",
-  "minZoom",
-  "maxZoom",
-  "minimalist",
-  "renderProfile",
-  "brightness",
-  "contrast",
-  "saturation",
-  "neuralTargetSize",
-  "neuralShimmer",
-  "translation",
-] as const satisfies readonly (keyof ReaderPrefs)[];
-
-const TOP_LEVEL_PREF_KEY_SET = new Set<string>(TOP_LEVEL_PREF_KEYS);
-const APP_PREF_KEY_SET = new Set<string>(APP_PREF_KEYS);
-const READER_SHARED_KEY_SET = new Set<string>(READER_SHARED_KEYS);
-const READER_PREFS_KEY_SET = new Set<string>(READER_PREFS_KEYS);
-const READER_STORE_KEYS = [...READER_SHARED_KEYS, ...READER_PREFS_KEYS] as const;
-
-function pickKeyedFields(
-  raw: Record<string, unknown>,
-  keys: readonly string[],
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of keys) {
-    if (Object.prototype.hasOwnProperty.call(raw, key)) out[key] = raw[key];
-  }
-  return out;
-}
-
-/** Exact `app` store bag (translation without session picks). */
-function toAppPrefsBag(bag: Record<string, unknown>): Record<string, unknown> {
-  const out = pickKeyedFields(bag, APP_PREF_KEYS);
-  if (out.translation != null) {
-    out.translation = stripTranslationSessionPrefs(
-      mergeTranslationSettings(out.translation as Partial<TranslationSettings>),
-    );
-  }
-  return out;
-}
-
-/** Exact `reader` store bag (shared reader fields + view prefs; translation = session picks). */
-function toReaderStoreBag(
-  bag: Record<string, unknown>,
-  translation: TranslationSettings,
-): Record<string, unknown> {
-  const out = pickKeyedFields(bag, READER_STORE_KEYS);
-  out.translation = pickTranslationSessionPrefs(
-    (bag.translation as Partial<TranslationSettings> | undefined) ?? translation,
-  );
-  return out;
-}
-
-function isTopLevelPrefKey(key: string): boolean {
-  return TOP_LEVEL_PREF_KEY_SET.has(key);
-}
-
-function isAppPrefKey(key: string): boolean {
-  return APP_PREF_KEY_SET.has(key);
-}
-
-function isReaderSharedKey(key: string): boolean {
-  return READER_SHARED_KEY_SET.has(key);
-}
-
-function isReaderPrefsKey(key: string): boolean {
-  return READER_PREFS_KEY_SET.has(key);
-}
-
-function isPersistedPrefKey(key: string): boolean {
-  return (
-    isTopLevelPrefKey(key) ||
-    isAppPrefKey(key) ||
-    isReaderSharedKey(key) ||
-    isReaderPrefsKey(key)
-  );
-}
-
-function mergeLoadedTranslation(
-  shared: Partial<SharedTranslationSettings> | null | undefined,
-  session: Partial<TranslationSessionPrefs> | null | undefined,
-): TranslationSettings {
-  return mergeTranslationSettings({ ...(shared ?? {}), ...(session ?? {}) });
-}
-
-function pickReaderPrefsWithoutTranslation(
-  raw: Record<string, unknown>,
-): Record<string, unknown> {
-  const out = pickKeyedFields(raw, READER_PREFS_KEYS);
-  delete out.translation;
-  return out;
-}
-
-function pickReaderSharedFields(
-  raw: Record<string, unknown> | null | undefined,
-): Record<string, unknown> {
-  return pickKeyedFields(raw ?? {}, READER_SHARED_KEYS);
-}
-
-export const ARCHIVE_EXTS = [
-  "zip",
-  "cbz",
-  "rar",
-  "cbr",
-  "7z",
-  "epub",
-  "pdf",
-  "mobi",
-  "azw3",
-  "azw",
-] as const;
-
-const ARCHIVE_EXT_SET = new Set<string>(ARCHIVE_EXTS);
-
-function pathExtension(path: string): string {
-  const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0 || dot === name.length - 1) return "";
-  return name.slice(dot + 1).toLowerCase();
-}
-
-/** Drop/open whitelist: known comic extensions, or a real directory (no-ext files rejected). */
-export async function isOpenableComicPath(path: string): Promise<boolean> {
-  const trimmed = path.trim();
-  if (!trimmed) return false;
-  const ext = pathExtension(trimmed);
-  if (ARCHIVE_EXT_SET.has(ext)) return true;
-  if (ext) return false;
-  try {
-    return await invoke<boolean>("path_is_dir", { path: trimmed });
-  } catch {
-    return false;
-  }
-}
-
-async function firstOpenableComicPath(paths: string[]): Promise<string | undefined> {
-  for (const path of paths) {
-    if (await isOpenableComicPath(path)) return path.trim();
-  }
-  return undefined;
-}
-
-export type ThemeName = "dark" | "light";
-
-export type FitMode = "auto" | "window" | "original" | "fixedWidth" | "originalScale";
-
-export function normalizeFitMode(value: unknown): FitMode {
-  if (
-    value === "auto"
-    || value === "window"
-    || value === "original"
-    || value === "fixedWidth"
-    || value === "originalScale"
-  ) {
-    return value;
-  }
-  return "window";
-}
-
-export function normalizeFitFixedWidth(value: unknown): number {
-  const number = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(number)) return 1000;
-  return Math.min(10000, Math.max(100, Math.round(number)));
-}
-
-export function normalizeFitOriginalScale(value: unknown): number {
-  const number = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(number)) return 1;
-  return Math.min(8, Math.max(0.1, Math.round(number * 100) / 100));
-}
-
-const READING_MODES: ReadingMode[] = ["single", "double", "scroll"];
-
-export function normalizeReadingMode(value: unknown): ReadingMode {
-  if (value === "single" || value === "double" || value === "scroll") return value;
-  return "single";
-}
-
-export function normalizeDirection(value: unknown): ReadingDirection {
-  return value === "ltr" ? "ltr" : "rtl";
-}
-
-export function defaultModeFit(mode: ReadingMode): ModeFitSettings {
-  return {
-    fitMode: mode === "scroll" ? "auto" : "window",
-    fitFixedWidth: 1000,
-    fitOriginalScale: 1,
-    direction: "rtl",
-  };
-}
-
-export function defaultModeFits(): ModeFits {
-  return {
-    single: defaultModeFit("single"),
-    double: defaultModeFit("double"),
-    scroll: defaultModeFit("scroll"),
-  };
-}
-
-export function normalizeModeFit(raw: unknown, mode: ReadingMode): ModeFitSettings {
-  const base = defaultModeFit(mode);
-  const src = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
-  let fitMode = normalizeFitMode(src.fitMode ?? base.fitMode);
-  if (mode === "scroll" && fitMode === "window") fitMode = "auto";
-  return {
-    fitMode,
-    fitFixedWidth: normalizeFitFixedWidth(src.fitFixedWidth ?? base.fitFixedWidth),
-    fitOriginalScale: normalizeFitOriginalScale(src.fitOriginalScale ?? base.fitOriginalScale),
-    direction: normalizeDirection(src.direction ?? base.direction),
-  };
-}
-
-export function normalizeModeFits(raw: unknown): ModeFits {
-  const result = defaultModeFits();
-  if (!raw || typeof raw !== "object") return result;
-  const bag = raw as Record<string, unknown>;
-  for (const mode of READING_MODES) {
-    if (Object.prototype.hasOwnProperty.call(bag, mode)) {
-      result[mode] = normalizeModeFit(bag[mode], mode);
-    }
-  }
-  return result;
-}
-
-function clampComicZoom(value: unknown): number {
-  const next = Number(value);
-  const zoom = Number.isFinite(next) ? next : 1;
-  return Math.max(settings.minZoom, Math.min(settings.maxZoom, zoom));
-}
-
-function normalizeComicLang(value: unknown, fallback: string): string {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
-}
-
-function comicEnhanceFromLive(): Pick<
-  ComicViewPrefs,
-  | "renderProfile"
-  | "brightness"
-  | "contrast"
-  | "saturation"
-  | "textDetector"
-  | "ocrEngine"
-  | "sourceLang"
-> {
-  const ocrEngine = normalizeOcrEngineId(settings.translation.ocrEngine);
-  return {
-    renderProfile: normalizeRenderProfile(settings.renderProfile),
-    brightness: normalizeColorPercent(settings.brightness),
-    contrast: normalizeColorPercent(settings.contrast),
-    saturation: normalizeColorPercent(settings.saturation),
-    textDetector: normalizeTextDetectorId(settings.translation.textDetector),
-    ocrEngine,
-    sourceLang: clampSourceLangForOcrEngine(
-      ocrEngine,
-      normalizeComicLang(settings.translation.sourceLang, "auto"),
-    ),
-  };
-}
-
-function comicEnhanceFromSaved(saved: Record<string, unknown> | null | undefined): ReturnType<typeof comicEnhanceFromLive> {
-  const defaults = defaultTranslationSettings();
-  const translation =
-    saved?.translation && typeof saved.translation === "object"
-      ? (saved.translation as Record<string, unknown>)
-      : null;
-  const ocrEngine = normalizeOcrEngineId(translation?.ocrEngine ?? defaults.ocrEngine);
-  return {
-    renderProfile: normalizeRenderProfile(saved?.renderProfile ?? "bicubic"),
-    brightness: normalizeColorPercent(saved?.brightness ?? 100),
-    contrast: normalizeColorPercent(saved?.contrast ?? 100),
-    saturation: normalizeColorPercent(saved?.saturation ?? 100),
-    textDetector: normalizeTextDetectorId(translation?.textDetector ?? defaults.textDetector),
-    ocrEngine,
-    sourceLang: clampSourceLangForOcrEngine(
-      ocrEngine,
-      normalizeComicLang(translation?.sourceLang, defaults.sourceLang),
-    ),
-  };
-}
-
-function comicEnhanceFromHistory(src: Record<string, unknown>): Partial<ComicViewPrefs> {
-  const out: Partial<ComicViewPrefs> = {};
-  if (Object.prototype.hasOwnProperty.call(src, "renderProfile")) {
-    out.renderProfile = normalizeRenderProfile(src.renderProfile);
-  }
-  if (Object.prototype.hasOwnProperty.call(src, "brightness")) {
-    out.brightness = normalizeColorPercent(src.brightness);
-  }
-  if (Object.prototype.hasOwnProperty.call(src, "contrast")) {
-    out.contrast = normalizeColorPercent(src.contrast);
-  }
-  if (Object.prototype.hasOwnProperty.call(src, "saturation")) {
-    out.saturation = normalizeColorPercent(src.saturation);
-  }
-  if (Object.prototype.hasOwnProperty.call(src, "textDetector")) {
-    out.textDetector = normalizeTextDetectorId(src.textDetector);
-  }
-  if (Object.prototype.hasOwnProperty.call(src, "ocrEngine")) {
-    out.ocrEngine = normalizeOcrEngineId(src.ocrEngine);
-  }
-  if (Object.prototype.hasOwnProperty.call(src, "sourceLang")) {
-    out.sourceLang = normalizeComicLang(src.sourceLang, "auto");
-  }
-  return out;
-}
-
-function comicViewFromModeFit(
-  readingMode: ReadingMode,
-  fit: ModeFitSettings,
-  zoom: unknown,
-  split: boolean,
-  isolate: boolean,
-): ComicViewPrefs {
-  const mode = normalizeReadingMode(readingMode);
-  const next = normalizeModeFit(fit, mode);
-  return {
-    readingMode: mode,
-    fitMode: next.fitMode,
-    fitFixedWidth: next.fitFixedWidth,
-    fitOriginalScale: next.fitOriginalScale,
-    direction: next.direction,
-    zoom: clampComicZoom(zoom),
-    splitDoublePages: split,
-    isolateCover: isolate,
-  };
-}
-
-function captureComicViewPrefs(): ComicViewPrefs {
-  const readingMode = normalizeReadingMode(settings.readingMode);
-  return {
-    ...comicViewFromModeFit(
-      readingMode,
-      modeFit(readingMode),
-      settings.zoom,
-      !!splitDoublePages.value,
-      !!isolateCover.value,
-    ),
-    ...comicEnhanceFromLive(),
-  };
-}
-
-function defaultComicViewPrefs(): ComicViewPrefs {
-  const readingMode = normalizeReadingMode(settings.readingMode);
-  return {
-    ...comicViewFromModeFit(
-      readingMode,
-      modeFit(readingMode),
-      settings.zoom,
-      false,
-      false,
-    ),
-    ...comicEnhanceFromLive(),
-  };
-}
-
-function normalizeComicViewPrefs(raw: unknown): ComicViewPrefs | null {
-  if (!raw || typeof raw !== "object") return null;
-  const src = raw as Record<string, unknown>;
-  const readingMode = normalizeReadingMode(src.readingMode);
-  const legacyFits =
-    src.modeFits && typeof src.modeFits === "object"
-      ? (src.modeFits as Record<string, unknown>)
-      : null;
-  const fitSource = legacyFits?.[readingMode] ?? src;
-  return {
-    ...comicViewFromModeFit(
-      readingMode,
-      normalizeModeFit(fitSource, readingMode),
-      src.zoom,
-      src.splitDoublePages === true,
-      src.isolateCover === true,
-    ),
-    ...comicEnhanceFromHistory(src),
-  };
-}
-
-function snapshotDefaultComicView(savedReader?: Record<string, unknown> | null) {
-  if (savedReader) {
-    const readingMode = normalizeReadingMode(savedReader.readingMode);
-    const fits = normalizeModeFits(savedReader.modeFits);
-    defaultComicView = {
-      ...comicViewFromModeFit(
-        readingMode,
-        fits[readingMode],
-        savedReader.zoom,
-        false,
-        false,
-      ),
-      ...comicEnhanceFromSaved(savedReader),
-    };
-    return;
-  }
-  defaultComicView = defaultComicViewPrefs();
-}
-
-function comicViewFallbackPrefs(): ComicViewPrefs {
-  return defaultComicView ?? defaultComicViewPrefs();
-}
-
-function resolveComicViewPrefs(prefs: ComicViewPrefs | null | undefined): Required<
-  Pick<
-    ComicViewPrefs,
-    | "readingMode"
-    | "fitMode"
-    | "fitFixedWidth"
-    | "fitOriginalScale"
-    | "direction"
-    | "zoom"
-    | "splitDoublePages"
-    | "isolateCover"
-    | "renderProfile"
-    | "brightness"
-    | "contrast"
-    | "saturation"
-    | "textDetector"
-    | "ocrEngine"
-    | "sourceLang"
-  >
-> {
-  const fallback = comicViewFallbackPrefs();
-  const next = prefs ? normalizeComicViewPrefs(prefs) : null;
-  const reading = next ?? fallback;
-  const ocrEngine = normalizeOcrEngineId(next?.ocrEngine ?? fallback.ocrEngine);
-  return {
-    readingMode: reading.readingMode,
-    fitMode: reading.fitMode,
-    fitFixedWidth: reading.fitFixedWidth,
-    fitOriginalScale: reading.fitOriginalScale,
-    direction: reading.direction,
-    zoom: reading.zoom,
-    splitDoublePages: reading.splitDoublePages,
-    isolateCover: reading.isolateCover,
-    renderProfile: normalizeRenderProfile(next?.renderProfile ?? fallback.renderProfile),
-    brightness: normalizeColorPercent(next?.brightness ?? fallback.brightness),
-    contrast: normalizeColorPercent(next?.contrast ?? fallback.contrast),
-    saturation: normalizeColorPercent(next?.saturation ?? fallback.saturation),
-    textDetector: normalizeTextDetectorId(next?.textDetector ?? fallback.textDetector),
-    ocrEngine,
-    sourceLang: clampSourceLangForOcrEngine(
-      ocrEngine,
-      normalizeComicLang(next?.sourceLang ?? fallback.sourceLang, "auto"),
-    ),
-  };
-}
-
-function comicViewPrefsEqual(left: ComicViewPrefs | undefined, right: ComicViewPrefs): boolean {
-  const normalized = normalizeComicViewPrefs(left);
-  if (!normalized) return false;
-  try {
-    return JSON.stringify(normalized) === JSON.stringify(right);
-  } catch {
-    return false;
-  }
-}
-
-/** Apply a comic view. `reader.json` is synced afterwards so it matches the last opened comic. */
-function applyComicViewPrefs(prefs: ComicViewPrefs) {
-  const next = resolveComicViewPrefs(prefs);
-  const prevPersist = suppressSettingsPersist;
-  suppressSettingsPersist = true;
-  try {
-    settings.readingMode = next.readingMode;
-    settings.modeFits[next.readingMode] = normalizeModeFit(next, next.readingMode);
-    setZoom(next.zoom);
-    splitDoublePages.value = next.splitDoublePages;
-    isolateCover.value = next.isolateCover;
-    settings.renderProfile = next.renderProfile;
-    settings.brightness = next.brightness;
-    settings.contrast = next.contrast;
-    settings.saturation = next.saturation;
-    settings.translation.textDetector = next.textDetector;
-    settings.translation.ocrEngine = next.ocrEngine;
-    settings.translation.sourceLang = next.sourceLang;
-  } finally {
-    suppressSettingsPersist = prevPersist;
-  }
-  snapshotDefaultComicView();
-}
-
-export function normalizeFileAssociations(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const allowed = new Set<string>(ARCHIVE_EXTS);
-  const next: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") continue;
-    const ext = item.trim().replace(/^\./, "").toLowerCase();
-    if (!allowed.has(ext) || next.includes(ext)) continue;
-    next.push(ext);
-  }
-  return next;
-}
-
-export function contextMenuLabel(): string {
-  return i18n.global.t("contextMenuOpen");
-}
-
-export async function setContextMenuEnabled(enabled: boolean) {
-  if (!inTauri()) {
-    settings.contextMenu = false;
-    return;
-  }
-  await invoke("set_context_menu", { enabled, label: contextMenuLabel() });
-  settings.contextMenu = enabled;
-}
-
-export async function applyFileAssociations(extensions: string[]) {
-  if (!inTauri()) return;
-  const next = normalizeFileAssociations(extensions);
-  await invoke("apply_file_associations", {
-    extensions: next,
-    description: i18n.global.t("appName"),
-  });
-  settings.fileAssociations = next;
-}
-
-export async function refreshShellIntegration() {
-  if (!inTauri()) {
-    return { contextMenu: false, associations: [] as string[], supported: false };
-  }
-  return invoke<{
-    contextMenu: boolean;
-    associations: string[];
-    supported: boolean;
-  }>("get_shell_integration");
-}
+import { asError, inTauri } from "./reader/env";
+import { ARCHIVE_EXTS, firstOpenableComicPath } from "./reader/paths";
+import { readerRuntime } from "./reader/runtime";
+import {
+  applySettings,
+  alignCanvas,
+  asRecord,
+  markSettingsPersistBaseline,
+  mergeLoadedTranslation,
+  modeFit,
+  normalizeFileAssociations,
+  persistPasswordBookNow,
+  persistSettings,
+  reloadPasswordBookFromDisk,
+  reloadSettingsFromDisk,
+  scrollStepPx,
+  setRenderProfile,
+  setResumeSession,
+  setZoom,
+  settings,
+  startSettingsPersistWatch,
+  syncAppNetworkConfig,
+  syncCacheDirFromBackend,
+  toggleMinimalist,
+  toggleTheme,
+  shortcutBindings,
+} from "./reader/settings";
+import {
+  applyComicViewPrefs,
+  captureComicViewPrefs,
+  comicViewPrefsEqual,
+  defaultComicViewPrefs,
+  snapshotDefaultComicView,
+} from "./reader/view";
+import {
+  clampOffset,
+  history,
+  normalizeHistoryList,
+  persistHistoryEntry,
+  removeHistory,
+  writeHistoryList,
+} from "./reader/history";
+import {
+  comic,
+  isolateCover,
+  noteScrollOffsetPage,
+  pageIndex,
+  scrollOffset,
+  scrollOffsetForPage,
+  splitDoublePages,
+} from "./reader/state";
+import {
+  about,
+  aboutOpen,
+  altDown,
+  bookmarkDialog,
+  bookmarks,
+  bookDirOpen,
+  bookDirPath,
+  chapterRuleError,
+  chapterRuleOpen,
+  chromeOverlay,
+  clampSidebarWidth,
+  clock,
+  colorAdjustOpen,
+  detectorAssetsOpen,
+  dropping,
+  filePasswordPrompt,
+  fullscreen,
+  fullscreenSidebarWidth,
+  imageInfoOpen,
+  installedOcrIds,
+  magnifierOn,
+  neuralAssetsOpen,
+  ocrAssetsOpen,
+  ocrBusy,
+  ocrEnabled,
+  ocrRegionsByPage,
+  openSettings,
+  opening,
+  openingStatusText,
+  ortRuntimeReady,
+  revealFullscreenSidebar,
+  runtimeRestartOpen,
+  settingsOpen,
+  shortcutsOpen,
+  showEmpty,
+  showFullscreenSidebar,
+  sideOpen,
+  sideTab,
+  thumbnailsOpen,
+  toggleMagnifier,
+} from "./reader/ui";
+import type {
+  AppSettings,
+  Comic,
+  HistoryItem,
+  PageInfo,
+  PageRotation,
+  ReaderPrefs,
+  ThemeName,
+} from "./reader/types";
+import type { FilePasswordPromptResult } from "./reader/ui";
 
 interface ExtractProgress {
   sessionId: number;
@@ -935,368 +280,7 @@ interface AboutInfo {
   arch: string;
 }
 
-function clampInt(value: unknown, min: number, max: number, fallback: number) {
-  const number = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(number)) return fallback;
-  return Math.min(max, Math.max(min, Math.round(number)));
-}
 
-function normalizeScrollTrack(value: unknown): ScrollTrackBehavior {
-  if (value === "off" || value === "page" || value === "jump") return value;
-  return "page";
-}
-
-function normalizeSpreadAlign(value: unknown): SpreadAlign {
-  if (value === "top" || value === "center" || value === "bottom") return value;
-  return "top";
-}
-
-function normalizePlayScrollMode(value: unknown): PlayScrollMode {
-  return value === "interval" ? "interval" : "smooth";
-}
-
-function normalizePlayIntervalStepMode(value: unknown): PlayIntervalStepMode {
-  return value === "custom" ? "custom" : "screen";
-}
-
-const defaultSettings = (): Settings => ({
-  scrollDelta: 100,
-  scrollTrack: "page",
-  showScrollbar: true,
-  smoothScroll: true,
-  playScrollMode: "smooth",
-  playSmoothStep: 2,
-  playSmoothInterval: 16,
-  playIntervalStep: 240,
-  playIntervalStepMode: "screen",
-  playIntervalMs: 2500,
-  playAfterScrollPageMs: 800,
-  playNoScrollPageMs: 2500,
-  autoLoadHistory: true,
-  checkUpdateOnStartup: true,
-  fetchDataManifestOnStartup: true,
-  syncCurrentFile: false,
-  readSubfolder: true,
-  pdfRasterize: false,
-  backgroundColor: "#000000",
-  themeBackgroundColors: { dark: "#000000", light: "#ffffff" },
-  chapterRules: createDefaultChapterRules(),
-  sidebarWidth: 200,
-  sidebarOpen: false,
-  historyCount: 20,
-  readingMode: "single",
-  spreadGap: 0,
-  stagePadX: 0,
-  stagePadY: 0,
-  spreadEqualHeight: true,
-  spreadAlign: "top",
-  minimalistShowSeek: true,
-  minimalistShowPage: false,
-  fullscreenShowSeek: true,
-  fullscreenShowPage: true,
-  fullscreenShowTime: true,
-  thumbShowIndex: true,
-  thumbShowName: true,
-  thumbSize: 128,
-  bookDirThumbShowName: true,
-  bookDirThumbSize: 128,
-  modeFits: defaultModeFits(),
-  zoom: 1,
-  minZoom: 0.25,
-  maxZoom: 4,
-  theme: "dark",
-  minimalist: false,
-  contextMenu: false,
-  fileAssociations: [],
-  renderProfile: "bicubic",
-  brightness: 100,
-  contrast: 100,
-  saturation: 100,
-  shortcuts: {},
-  translation: defaultTranslationSettings(),
-  cacheDir: "",
-  neuralTargetSize: NEURAL_TARGET_SIZE_DEFAULT,
-  neuralShimmer: true,
-  proxyEnabled: false,
-  proxyType: "http",
-  proxyHost: "127.0.0.1",
-  proxyPort: 7890,
-  proxyUser: "",
-  proxyPass: "",
-  passwordBookEnabled: true,
-  passwordBook: [],
-});
-
-export function normalizeColorPercent(value: unknown, fallback = 100): number {
-  const number = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(number)) return fallback;
-  return Math.min(200, Math.max(0, Math.round(number)));
-}
-
-const canvasColor = { dark: "#000000", light: "#ffffff" } as const;
-const themeBackgrounds = new Set(["#000000", "#ffffff", "#f3f3f3"]);
-
-function themeKey(theme: unknown): ThemeName {
-  return theme === "light" ? "light" : "dark";
-}
-
-function normalizeHexColor(value: unknown, fallback: string): string {
-  const raw = String(value ?? "").trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
-  if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
-    const [, r, g, b] = raw;
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
-  }
-  return fallback;
-}
-
-/** Seed / repair per-theme canvas colors from disk (or a single legacy `backgroundColor`). */
-function normalizeThemeBackgroundColors(
-  raw: unknown,
-  activeBackground: unknown,
-  theme: unknown,
-): { dark: string; light: string } {
-  const activeTheme = themeKey(theme);
-  const bag = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const active = normalizeHexColor(activeBackground, canvasColor[activeTheme]);
-  const dark = normalizeHexColor(bag.dark, activeTheme === "dark" ? active : canvasColor.dark);
-  const light = normalizeHexColor(bag.light, activeTheme === "light" ? active : canvasColor.light);
-  return { dark, light };
-}
-
-function alignCanvas() {
-  const theme = themeKey(settings.theme);
-  settings.themeBackgroundColors = normalizeThemeBackgroundColors(
-    settings.themeBackgroundColors,
-    settings.backgroundColor,
-    theme,
-  );
-  const background = settings.backgroundColor.trim().toLowerCase();
-  // Legacy: a stock opposite-theme color on the active theme → snap to that theme's default.
-  if (themeBackgrounds.has(background) && background !== canvasColor[theme]) {
-    settings.themeBackgroundColors[theme] = canvasColor[theme];
-  }
-  // Both slots collapsed to one stock color (bad theme-watch stash / single legacy bg).
-  const dark = settings.themeBackgroundColors.dark.trim().toLowerCase();
-  const light = settings.themeBackgroundColors.light.trim().toLowerCase();
-  if (dark === light && themeBackgrounds.has(dark)) {
-    settings.themeBackgroundColors = { dark: canvasColor.dark, light: canvasColor.light };
-  }
-  settings.backgroundColor = settings.themeBackgroundColors[theme];
-}
-
-const initialSettings = defaultSettings();
-// Seed first Vue paint from Rust-injected boot (`reader.json`); otherwise defaults.
-{
-  const boot = readUiBoot();
-  if (boot) {
-    initialSettings.theme = boot.theme;
-    initialSettings.themeBackgroundColors = normalizeThemeBackgroundColors(
-      boot.themeBackgroundColors,
-      boot.backgroundColor,
-      boot.theme,
-    );
-    initialSettings.backgroundColor = initialSettings.themeBackgroundColors[boot.theme];
-  }
-}
-
-export const settings = reactive<Settings>(initialSettings);
-
-export function modeFit(mode: ReadingMode = settings.readingMode): ModeFitSettings {
-  return settings.modeFits[mode];
-}
-
-function normalizeShortcutOverrides(raw: unknown): Partial<Record<ShortcutActionId, string>> {
-  const merged = mergeShortcutBindings(
-    DEFAULT_SHORTCUTS,
-    raw && typeof raw === "object" ? (raw as Partial<Record<string, string>>) : undefined,
-  );
-  return shortcutOverrides(DEFAULT_SHORTCUTS, merged);
-}
-
-function applySettings(saved: Partial<Settings>) {
-  // Avoid Object.assign(defaultSettings()) briefly writing theme:"dark" then the
-  // real value — that used to schedule stale persist/notify of dark.
-  const prevBroadcast = suppressPeerUiBroadcast;
-  const prevPersist = suppressSettingsPersist;
-  suppressPeerUiBroadcast = true;
-  suppressSettingsPersist = true;
-  const defaults = defaultSettings();
-  const finalTheme = themeKey(
-    (saved.theme as ThemeName | undefined) ?? settings.theme ?? defaults.theme,
-  );
-  try {
-    const { theme: _defaultTheme, ...defaultRest } = defaults;
-    const { theme: _savedTheme, ...savedRest } = saved;
-    Object.assign(settings, defaultRest, savedRest);
-    settings.theme = finalTheme;
-  } finally {
-    suppressPeerUiBroadcast = prevBroadcast;
-    suppressSettingsPersist = prevPersist;
-  }
-  settings.readingMode = normalizeReadingMode(settings.readingMode);
-  settings.modeFits = normalizeModeFits(saved.modeFits);
-  settings.renderProfile = normalizeRenderProfile(settings.renderProfile);
-  settings.brightness = normalizeColorPercent(settings.brightness);
-  settings.contrast = normalizeColorPercent(settings.contrast);
-  settings.saturation = normalizeColorPercent(settings.saturation);
-  settings.shortcuts = normalizeShortcutOverrides(saved.shortcuts);
-  settings.translation = mergeTranslationSettings(saved.translation);
-  settings.cacheDir = typeof saved.cacheDir === "string" ? saved.cacheDir : "";
-  {
-    const target = Math.round(Number(saved.neuralTargetSize));
-    settings.neuralTargetSize =
-      Number.isFinite(target) && target > 0
-        ? Math.min(8192, Math.max(512, target))
-        : NEURAL_TARGET_SIZE_DEFAULT;
-  }
-  settings.neuralShimmer = saved.neuralShimmer !== false;
-  settings.proxyEnabled = !!saved.proxyEnabled;
-  settings.proxyType =
-    saved.proxyType === "socks5" || saved.proxyType === "socks4"
-      ? saved.proxyType
-      : "http";
-  settings.proxyHost = typeof saved.proxyHost === "string" ? saved.proxyHost : "127.0.0.1";
-  const port = Number(saved.proxyPort);
-  settings.proxyPort = Number.isFinite(port) && port > 0 ? Math.round(port) : 7890;
-  settings.proxyUser = typeof saved.proxyUser === "string" ? saved.proxyUser : "";
-  settings.proxyPass = typeof saved.proxyPass === "string" ? saved.proxyPass : "";
-  settings.passwordBookEnabled = saved.passwordBookEnabled !== false;
-  settings.passwordBook = normalizePasswordBook(saved.passwordBook);
-  settings.minimalist = !!settings.minimalist;
-  settings.syncCurrentFile = !!saved.syncCurrentFile;
-  settings.checkUpdateOnStartup = saved.checkUpdateOnStartup !== false;
-  settings.fetchDataManifestOnStartup = saved.fetchDataManifestOnStartup !== false;
-  settings.pdfRasterize = saved.pdfRasterize === true;
-  settings.scrollTrack = normalizeScrollTrack(saved.scrollTrack);
-  settings.scrollDelta = clampInt(saved.scrollDelta, 1, 400, 100);
-  settings.showScrollbar = saved.showScrollbar !== false;
-  settings.smoothScroll = saved.smoothScroll !== false;
-  settings.playScrollMode = normalizePlayScrollMode(saved.playScrollMode);
-  settings.playSmoothStep = clampInt(saved.playSmoothStep, 1, 400, 2);
-  settings.playSmoothInterval = clampInt(saved.playSmoothInterval, 1, 1000, 16);
-  settings.playIntervalStep = clampInt(saved.playIntervalStep, 1, 2000, 240);
-  settings.playIntervalStepMode = normalizePlayIntervalStepMode(saved.playIntervalStepMode);
-  settings.playIntervalMs = clampInt(saved.playIntervalMs, 1, 10000, 2500);
-  settings.playAfterScrollPageMs = clampInt(saved.playAfterScrollPageMs, 0, 60000, 800);
-  settings.playNoScrollPageMs = clampInt(saved.playNoScrollPageMs, 1, 60000, 2500);
-  settings.historyCount = clampInt(saved.historyCount, 0, Number.MAX_SAFE_INTEGER, 20);
-  settings.spreadGap = clampInt(saved.spreadGap, 0, 200, 0);
-  settings.stagePadX = clampInt(saved.stagePadX, 0, 400, 0);
-  settings.stagePadY = clampInt(saved.stagePadY, 0, 400, 0);
-  settings.spreadEqualHeight = saved.spreadEqualHeight === true;
-  settings.spreadAlign = normalizeSpreadAlign(saved.spreadAlign);
-  settings.minimalistShowSeek = saved.minimalistShowSeek !== false;
-  settings.minimalistShowPage = !!saved.minimalistShowPage;
-  settings.fullscreenShowSeek = saved.fullscreenShowSeek !== false;
-  settings.fullscreenShowPage = saved.fullscreenShowPage !== false;
-  settings.fullscreenShowTime = saved.fullscreenShowTime !== false;
-  settings.thumbShowIndex = saved.thumbShowIndex !== false;
-  settings.thumbShowName = saved.thumbShowName !== false;
-  settings.thumbSize = clampInt(saved.thumbSize, THUMB_SIZE_MIN, THUMB_SIZE_MAX, 128);
-  // Seed book-dir toggles from page-thumb prefs when upgrading older stores.
-  settings.bookDirThumbShowName =
-    saved.bookDirThumbShowName !== undefined
-      ? saved.bookDirThumbShowName !== false
-      : settings.thumbShowName;
-  settings.bookDirThumbSize = clampInt(
-    saved.bookDirThumbSize ?? settings.thumbSize,
-    THUMB_SIZE_MIN,
-    THUMB_SIZE_MAX,
-    settings.thumbSize,
-  );
-  settings.chapterRules = resolveChapterRules(saved.chapterRules);
-  settings.sidebarWidth = clampInt(saved.sidebarWidth, 200, 2000, 200);
-  settings.sidebarOpen = !!saved.sidebarOpen;
-  settings.theme = themeKey(settings.theme);
-  settings.themeBackgroundColors = normalizeThemeBackgroundColors(
-    saved.themeBackgroundColors ?? settings.themeBackgroundColors,
-    saved.backgroundColor ?? settings.backgroundColor,
-    settings.theme,
-  );
-  settings.backgroundColor = settings.themeBackgroundColors[settings.theme];
-}
-
-export const THUMB_SIZE_MIN = 72;
-export const THUMB_SIZE_MAX = 320;
-
-export function scrollStepPx() {
-  return Math.max(1, settings.scrollDelta);
-}
-
-export function downloadNetworkConfig() {
-  return {
-    proxyEnabled: settings.proxyEnabled,
-    proxyType: settings.proxyType,
-    proxyHost: settings.proxyHost,
-    proxyPort: settings.proxyPort,
-    proxyUser: settings.proxyUser,
-    proxyPass: settings.proxyPass,
-  };
-}
-
-/** Push Settings → Proxy into the Rust process so all ureq egress uses it. */
-export async function syncAppNetworkConfig() {
-  if (!inTauri()) return;
-  try {
-    await invoke("set_app_network_config", { network: downloadNetworkConfig() });
-  } catch {
-    // Ignore when not in a Tauri webview yet.
-  }
-}
-
-export const shortcutBindings = computed<ShortcutBindingMap>(() =>
-  mergeShortcutBindings(DEFAULT_SHORTCUTS, settings.shortcuts),
-);
-
-export function shortcutDisplay(action: ShortcutActionId): string {
-  return acceleratorToDisplayText(shortcutBindings.value[action]);
-}
-
-export function tipWithShortcut(label: string, action: ShortcutActionId): string {
-  return titleWithShortcut(label, shortcutBindings.value[action]);
-}
-
-function isFixedAccelerator(accel: string): boolean {
-  const normalized = normalizeAccelerator(accel);
-  if (!normalized) return false;
-  return (
-    normalized === normalizeAccelerator(FIXED_DEVTOOLS_ACCEL)
-    || normalized === normalizeAccelerator(FIXED_LOGS_ACCEL)
-    || normalized === "Alt"
-    || normalized === "Space"
-  );
-}
-
-/** True when `accel` is used by another action or a fixed chord (except `action`). */
-export function isShortcutAccelOccupied(accel: string, action?: ShortcutActionId): boolean {
-  const normalized = normalizeAccelerator(accel);
-  if (!normalized || normalized === "Escape") return false;
-  if (isFixedAccelerator(normalized)) return true;
-  for (const id of Object.keys(shortcutBindings.value) as ShortcutActionId[]) {
-    if (action && id === action) continue;
-    if (normalizeAccelerator(shortcutBindings.value[id]) === normalized) return true;
-  }
-  return false;
-}
-
-export function setShortcutBinding(action: ShortcutActionId, accel: string): boolean {
-  if (!isEditableShortcut(action)) return false;
-  const normalized = normalizeAccelerator(accel);
-  if (!normalized || normalized === "Escape") return false;
-  if (isShortcutAccelOccupied(normalized, action)) return false;
-  const next = { ...shortcutBindings.value, [action]: normalized };
-  settings.shortcuts = shortcutOverrides(DEFAULT_SHORTCUTS, next);
-  return true;
-}
-
-export function resetShortcutBindings() {
-  settings.shortcuts = {};
-}
-
-export function setRenderProfile(profile: RenderProfile) {
-  settings.renderProfile = normalizeRenderProfile(profile);
-}
 
 /** If neural is selected but runtime/model is gone, fall back to bicubic. */
 export async function ensureNeuralRenderReady() {
@@ -1350,141 +334,12 @@ export function openColorAdjust() {
   colorAdjustOpen.value = true;
 }
 
-export function resetColorAdjust() {
-  settings.brightness = 100;
-  settings.contrast = 100;
-  settings.saturation = 100;
-}
 
-/** CSS filter for page/scroll surfaces; identity when all at 100. */
-export function pageColorFilter(): string {
-  const b = normalizeColorPercent(settings.brightness) / 100;
-  const c = normalizeColorPercent(settings.contrast) / 100;
-  const s = normalizeColorPercent(settings.saturation) / 100;
-  if (b === 1 && c === 1 && s === 1) return "none";
-  return `brightness(${b}) contrast(${c}) saturate(${s})`;
-}
-
-/** When true, theme/locale came from another reader — apply locally, do not rebroadcast. */
-let suppressPeerUiBroadcast = false;
-/** When true, settings watch must not schedule persist (peer reload / internal sync). */
-let suppressSettingsPersist = false;
-/** False until `start()` finishes store hydrate — theme watch must not persist before then. */
-let ready = false;
-/** Drops stale theme persist/notify when theme flips again before the prior write finishes. */
-let themeSyncEpoch = 0;
-
-watch(
-  () => settings.theme,
-  (theme) => {
-    const next = themeKey(theme);
-    if (theme !== next) {
-      settings.theme = next;
-      return;
-    }
-    applyDocumentTheme(next);
-    if (inTauri()) {
-      void getCurrentWindow().setTheme(next).catch(() => {});
-    }
-    // Restore the active theme's canvas only — never stash here.
-    // Stashing the leaving theme is done in `setTheme(..., { swapCanvas: true })`
-    // (user toggle / peer chrome sync), not during `applySettings` restore.
-    settings.backgroundColor = normalizeHexColor(
-      settings.themeBackgroundColors[next] ?? settings.backgroundColor,
-      canvasColor[next],
-    );
-    settings.themeBackgroundColors[next] = settings.backgroundColor;
-    if (!ready || suppressPeerUiBroadcast) return;
-    const epoch = ++themeSyncEpoch;
-    // Persist first — other processes pick up theme via reader.json watch.
-    void (async () => {
-      await persistSettings();
-      if (epoch !== themeSyncEpoch) return;
-      if (inTauri()) {
-        try {
-          await invoke("patch_reader_store_key", { key: STORE_KEY_THEME, value: next });
-        } catch {
-          // persistSettings already attempted; merge is a safety net
-        }
-      }
-    })();
-  },
-  { immediate: true },
-);
-
-// Keep the active theme slot in sync when the user edits 设置 → 阅读 → 背景色.
-watch(
-  () => settings.backgroundColor,
-  (background) => {
-    const theme = themeKey(settings.theme);
-    const next = normalizeHexColor(background, canvasColor[theme]);
-    if (settings.themeBackgroundColors[theme] !== next) {
-      settings.themeBackgroundColors[theme] = next;
-    }
-    if (background !== next) settings.backgroundColor = next;
-  },
-);
-
-// Settings-only: hide upscale shimmer nodes via a root class (no neural logic).
-watch(
-  () => settings.neuralShimmer,
-  (on) => {
-    document.documentElement.classList.toggle("neural-shimmer-off", on === false);
-  },
-  { immediate: true },
-);
-
-/**
- * Apply UI theme. Pass `swapCanvas: true` for user/peer toggles so the leaving
- * theme's reading background is stashed before the slot for `next` is restored.
- * Store restore (`applySettings`) assigns `settings.theme` directly — no stash.
- */
-export function setTheme(next: ThemeName, opts?: { swapCanvas?: boolean }) {
-  const target = themeKey(next);
-  const prev = themeKey(settings.theme);
-  if (opts?.swapCanvas && prev !== target) {
-    settings.themeBackgroundColors[prev] = normalizeHexColor(
-      settings.backgroundColor,
-      canvasColor[prev],
-    );
-  }
-  settings.theme = target;
-}
-
-export function toggleTheme() {
-  setTheme(settings.theme === "light" ? "dark" : "light", { swapCanvas: true });
-}
-
-export function toggleMinimalist() {
-  settings.minimalist = !settings.minimalist;
-}
-export const history = ref<HistoryItem[]>([]);
-/** `reader.json` view prefs used when opening a comic that is not in history. */
-let defaultComicView: ComicViewPrefs | null = null;
-/** When false, startup skips the most recent file. Closing a file clears this; opening one sets it. */
-let resumeSession = true;
-export const comic = ref<Comic | null>(null);
-export const pageIndex = ref(0);
-export type PageRotation = 0 | 90 | 180 | 270;
 /** Cumulative spin degrees (may briefly hit ±360) so full-turn steps can animate forward. */
 export const pageSpins = reactive<Record<number, number>>({});
 /** Physical pages snapping 360→0 without CSS transition. */
 export const pageSpinSnap = reactive<Record<number, boolean>>({});
 export const rotateGuide = ref(false);
-export const scrollOffset = ref(0);
-/** Logical page that `scrollOffset` was measured on. `-1` means the offset is unused. */
-let scrollOffsetPage = -1;
-
-/** Record which page the current in-page scroll fraction belongs to. */
-export function noteScrollOffsetPage(index: number) {
-  scrollOffsetPage = index;
-}
-
-/** In-page scroll fraction, only when it still belongs to `index`. */
-export function scrollOffsetForPage(index: number): number {
-  if (scrollOffsetPage !== index) return 0;
-  return clampOffset(scrollOffset.value);
-}
 
 /** Matches `.page-rotate { transition: transform 0.22s ease }`. */
 const SPIN_TRANSITION_MS = 220;
@@ -1592,44 +447,6 @@ export function rotatedSize(width: number, height: number, rotation: PageRotatio
 export function rotationSwapped(rotation: PageRotation) {
   return rotation === 90 || rotation === 270;
 }
-export const zoom = computed(() => settings.zoom);
-export type SettingsTabId =
-  | "general"
-  | "reading"
-  | "neural"
-  | "translate"
-  | "proxy"
-  | "system";
-
-export const settingsOpen = ref(false);
-export const settingsActiveTab = ref<SettingsTabId>("general");
-export const shortcutsOpen = ref(false);
-export const ocrAssetsOpen = ref(false);
-export const detectorAssetsOpen = ref(false);
-export const neuralAssetsOpen = ref(false);
-export const ocrEnabled = ref(false);
-export const ocrBusy = ref(false);
-/** Installed OCR / detector pack ids (for enable-translation gating). */
-export const installedOcrIds = ref<string[]>([]);
-/** Shared ORT runtime ready (local ONNX OCR packs + detectors). */
-export const ortRuntimeReady = ref(false);
-/** Full-screen blocking overlay (e.g. neural cache migrate). */
-export const globalBusy = ref(false);
-export const globalBusyText = ref("");
-export const ocrRegionsByPage = reactive<Record<number, OcrRegion[]>>({});
-export const colorAdjustOpen = ref(false);
-
-/** True while the thumbnail-size slider is being scrubbed (pointer/keyboard). */
-export const thumbSizeScrubbing = ref(false);
-
-export function beginThumbSizeGesture() {
-  thumbSizeScrubbing.value = true;
-}
-
-export function endThumbSizeGesture() {
-  thumbSizeScrubbing.value = false;
-}
-
 /** Bumped to ask ThumbnailsView to scroll the current page into view center. */
 export const thumbLocateRequest = ref(0);
 
@@ -1657,26 +474,6 @@ export function locateCurrentBookDirItem() {
   bookDirLocateRequest.value += 1;
 }
 
-export function openOcrAssets() {
-  ocrAssetsOpen.value = true;
-}
-
-export function openSettings(tab?: SettingsTabId) {
-  if (tab) settingsActiveTab.value = tab;
-  settingsOpen.value = true;
-}
-
-export function openImageAssets() {
-  openSettings("neural");
-}
-
-export function openProxySettings() {
-  openSettings("proxy");
-}
-
-export function openTranslationSettings() {
-  openSettings("translate");
-}
 
 export function clearOcrRegions() {
   for (const key of Object.keys(ocrRegionsByPage)) delete ocrRegionsByPage[Number(key)];
@@ -2159,110 +956,6 @@ export async function runOcrTranslate(index = pageIndex.value, options: RunOcrOp
     if (gen === ocrEnsureGen) ocrBusy.value = false;
   }
 }
-export const aboutOpen = ref(false);
-export const runtimeRestartOpen = ref(false);
-export const imageInfoOpen = ref(false);
-export const chapterRuleOpen = ref(false);
-export const chapterRuleError = ref("");
-export const sideOpen = toRef(settings, "sidebarOpen");
-export const sideTab = ref<"bookmarks" | "chapters">("bookmarks");
-export const bookmarks = ref<Bookmark[]>([]);
-export const showFullscreenSidebar = ref(false);
-export const resizingSidebar = ref(false);
-/** Fullscreen-only drag width; cleared when leaving overlay. Not persisted. */
-export const fullscreenSidebarWidth = ref<number | null>(null);
-
-export const SIDEBAR_MIN_WIDTH = 200;
-export const SIDEBAR_MIN_READER_WIDTH = 300;
-export const FULLSCREEN_LEFT_EDGE_PX = 20;
-
-/** Floating top / bottom chrome in fullscreen / minimalist. */
-export const chromeTop = ref(false);
-export const chromeBottom = ref(false);
-
-export const sidebarWidthForLayout = computed(() => {
-  if (chromeOverlay.value && fullscreenSidebarWidth.value != null) {
-    return fullscreenSidebarWidth.value;
-  }
-  return settings.sidebarWidth;
-});
-
-export function clampSidebarWidth(width: number): number {
-  const max = Math.max(
-    SIDEBAR_MIN_WIDTH,
-    window.innerWidth - SIDEBAR_MIN_READER_WIDTH,
-  );
-  return Math.min(max, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
-}
-
-export function startResizeSidebar(ev: MouseEvent) {
-  ev.preventDefault();
-  ev.stopPropagation();
-  resizingSidebar.value = true;
-}
-
-export function endSidebarResize() {
-  if (!resizingSidebar.value) return;
-  resizingSidebar.value = false;
-  // Only windowed width is persisted.
-  settings.sidebarWidth = clampSidebarWidth(settings.sidebarWidth);
-}
-
-export function applySidebarResize(clientX: number) {
-  if (!resizingSidebar.value) return;
-  const next = clampSidebarWidth(clientX);
-  if (chromeOverlay.value) fullscreenSidebarWidth.value = next;
-  else settings.sidebarWidth = next;
-}
-
-/** Edge-hover mutex: only one floating chrome panel via edges at a time. */
-export function canShowFullscreenPanel(
-  which: "header" | "sidebar" | "footer",
-): boolean {
-  if (which === "header") {
-    return !showFullscreenSidebar.value && !chromeBottom.value;
-  }
-  if (which === "sidebar") {
-    return !chromeTop.value && !chromeBottom.value;
-  }
-  return !chromeTop.value && !showFullscreenSidebar.value;
-}
-
-export function chromeEdgeRevealBlockedByOverlay(): boolean {
-  return maskModalOpen.value || globalBusy.value;
-}
-
-export function collapseAllChromeForBlockingOverlay() {
-  if (!chromeOverlay.value) return;
-  chromeTop.value = false;
-  chromeBottom.value = false;
-  showFullscreenSidebar.value = false;
-}
-export function revealFullscreenSidebar() {
-  if (!chromeOverlay.value || !comic.value) return;
-  showFullscreenSidebar.value = true;
-}
-
-export function hideFullscreenSidebar() {
-  showFullscreenSidebar.value = false;
-}
-
-export function clampSidebarWidthToViewport() {
-  settings.sidebarWidth = clampSidebarWidth(settings.sidebarWidth);
-  if (fullscreenSidebarWidth.value != null) {
-    fullscreenSidebarWidth.value = clampSidebarWidth(fullscreenSidebarWidth.value);
-  }
-}
-export const bookmarkDialog = reactive({
-  open: false,
-  page: 1,
-  comment: "",
-  editIndex: null as number | null,
-});
-export const opening = ref(false);
-/** Optional center-status override while `opening` (e.g. password-book progress). */
-export const openingStatusText = ref<string | null>(null);
-export const showEmpty = ref(false);
 
 const PASSWORD_REQUIRED = "password_required";
 const PASSWORD_INCORRECT = "password_incorrect";
@@ -2270,24 +963,6 @@ const PASSWORD_INCORRECT = "password_incorrect";
 const LEGACY_PASSWORD_REQUIRED = "pdf_password_required";
 const LEGACY_PASSWORD_INCORRECT = "pdf_password_incorrect";
 
-export type FilePasswordPromptResult = {
-  password: string;
-  addToPasswordBook: boolean;
-};
-
-export type FilePasswordPromptState = {
-  wrong: boolean;
-  resolve: (value: FilePasswordPromptResult | null) => void;
-};
-
-export const filePasswordPrompt = ref<FilePasswordPromptState | null>(null);
-
-export function resolveFilePasswordPrompt(value: FilePasswordPromptResult | null) {
-  const prompt = filePasswordPrompt.value;
-  if (!prompt) return;
-  filePasswordPrompt.value = null;
-  prompt.resolve(value);
-}
 
 function askFilePassword(wrong: boolean): Promise<FilePasswordPromptResult | null> {
   return new Promise((resolve) => {
@@ -2319,51 +994,6 @@ let extractPriorityTimer = 0;
 export const measuring = ref(false);
 export const measureDone = ref(0);
 export const measureTotal = ref(0);
-export const fullscreen = ref(false);
-export const chromeOverlay = computed(() => fullscreen.value || settings.minimalist);
-/** Fullscreen / minimalist chrome hover strip (top/bottom). */
-export const FULLSCREEN_CHROME_ZONE = 48;
-export const FULLSCREEN_RIGHT_GUTTER = 20;
-
-watch(chromeOverlay, (overlay) => {
-  if (overlay) {
-    fullscreenSidebarWidth.value = clampSidebarWidth(settings.sidebarWidth);
-    return;
-  }
-  chromeTop.value = false;
-  chromeBottom.value = false;
-  showFullscreenSidebar.value = false;
-  fullscreenSidebarWidth.value = null;
-  resizingSidebar.value = false;
-});
-
-watch([maskModalOpen, globalBusy], ([mask, busy]) => {
-  if (mask || busy) collapseAllChromeForBlockingOverlay();
-});
-export const thumbnailsOpen = ref(false);
-/** Sibling-directory browser (bookDir) over the stage. */
-export const bookDirOpen = ref(false);
-/** Absolute directory currently listed in the bookDir view. */
-export const bookDirPath = ref("");
-export const altDown = ref(false);
-/** Circular page magnifier (follows pointer; includes OCR overlay). */
-export const magnifierOn = ref(false);
-/** Treat each source image as two half-pages; restored from the comic's history view. */
-export const splitDoublePages = ref(false);
-/** Show cover alone in double-page mode; restored from the comic's history view. */
-export const isolateCover = ref(false);
-
-export function toggleMagnifier() {
-  if (!comic.value) {
-    magnifierOn.value = false;
-    return;
-  }
-  magnifierOn.value = !magnifierOn.value;
-}
-
-export function setMagnifier(on: boolean) {
-  magnifierOn.value = Boolean(on && comic.value);
-}
 
 export function setIsolateCover(on: boolean) {
   const next = !!on;
@@ -2371,9 +1001,6 @@ export function setIsolateCover(on: boolean) {
   isolateCover.value = next;
   setIndex(pageIndex.value, settings.readingMode === "scroll");
 }
-export const dropping = ref(false);
-export const clock = ref("");
-export const about = ref<AboutInfo | null>(null);
 
 export const physicalPageCount = computed(() => comic.value?.pages.length ?? 0);
 export const pageCount = computed(() =>
@@ -2807,9 +1434,7 @@ export const titleText = computed(() => {
 let scrollByDelta: ((dy: number, animate?: boolean) => boolean) | null = null;
 let playScrollHost: HTMLElement | null = null;
 let pageStage: HTMLElement | null = null;
-let store: Store | null = null;
-/** Separate high-churn store (`history.json`); not the prefs `store`. */
-let historyStore: Store | null = null;
+/** Last locale written to or loaded from `reader.json`. */
 
 export function bindScroll(
   fn: ((dy: number, animate?: boolean) => boolean) | null,
@@ -2825,17 +1450,6 @@ export function bindPageStage(el: HTMLElement | null) {
 let started = false;
 let lastAction = 0;
 
-export function inTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-function asError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error);
-}
 
 function isPathMissingError(message: string) {
   return message === "找不到该路径" || message === "Path not found";
@@ -2870,12 +1484,6 @@ export function consumeScrollBehavior(): ScrollBehavior {
   return scroll;
 }
 
-export function setZoom(value: number) {
-  const next = Number(value);
-  settings.zoom = Number.isFinite(next)
-    ? Math.max(settings.minZoom, Math.min(settings.maxZoom, next))
-    : 1;
-}
 
 /** Same as a left click on the stage: next/prev screen while the view overflows, otherwise turn the page. */
 function advanceLikeStageClick(forward: boolean) {
@@ -3314,66 +1922,6 @@ export async function openNewWindow() {
   });
 }
 
-/** Peer sync: reload shared prefs (+ locale/theme/password book); keep in-memory reader view. */
-export async function reloadSettingsFromDisk(): Promise<void> {
-  if (!store) return;
-  suppressSettingsPersist = true;
-  suppressPeerUiBroadcast = true;
-  try {
-    await store.reload({ ignoreDefaults: true });
-    const savedApp = await store.get<Partial<AppSettings>>(STORE_KEY_APP);
-    const savedReader = await store.get<Record<string, unknown>>(STORE_KEY_READER);
-    const savedTheme = await store.get<ThemeName>(STORE_KEY_THEME);
-    const savedPasswordBook = await store.get<unknown>(STORE_KEY_PASSWORD_BOOK);
-    const savedLocale = await store.get<Locale>(STORE_KEY_LOCALE);
-    const prevCacheDir = settings.cacheDir;
-    const raw = toRaw(settings) as Record<string, unknown>;
-    const readerSnap = pickReaderPrefsWithoutTranslation(raw);
-    const sessionSnap = pickTranslationSessionPrefs(settings.translation);
-    applySettings({
-      ...(savedApp ?? {}),
-      ...pickReaderSharedFields(savedReader),
-      ...readerSnap,
-      theme: savedTheme === "light" || savedTheme === "dark" ? savedTheme : settings.theme,
-      passwordBook: normalizePasswordBook(savedPasswordBook),
-      translation: mergeLoadedTranslation(savedApp?.translation, sessionSnap),
-    } as Partial<Settings>);
-    snapshotDefaultComicView(savedReader);
-    // Keep the display-only resolved path; disk pin stays empty.
-    settings.cacheDir = prevCacheDir;
-    settings.fileAssociations = normalizeFileAssociations(settings.fileAssociations);
-    settings.contextMenu = !!settings.contextMenu;
-    settings.translation = await hydrateTranslationSecretsFromVault(settings.translation);
-    settings.translation = mergeLoadedTranslation(settings.translation, sessionSnap);
-    dirtySettingsKeys.clear();
-    persistedSettingsBaseline = captureSettingsPersistBaseline();
-    if (isLocale(savedLocale) && i18n.global.locale.value !== savedLocale) {
-      i18n.global.locale.value = savedLocale;
-      await syncTitle();
-    }
-    void syncAppNetworkConfig();
-  } finally {
-    suppressPeerUiBroadcast = false;
-    suppressSettingsPersist = false;
-  }
-}
-
-/** Pull latest shared password book from disk into `settings.passwordBook`. */
-export async function reloadPasswordBookFromDisk(): Promise<string[]> {
-  if (!store) return settings.passwordBook.slice();
-  await reloadSettingsFromDisk();
-  return settings.passwordBook.slice();
-}
-
-async function persistPasswordBookNow(book: string[]) {
-  settings.passwordBook = normalizePasswordBook(book);
-  dirtySettingsKeys.add("passwordBook");
-  await persistSettings();
-}
-
-export async function savePasswordBookList(book: string[]) {
-  await persistPasswordBookNow(book);
-}
 
 type PasswordBookTryOutcome =
   | { status: "hit"; password: string }
@@ -3482,7 +2030,7 @@ export async function openComic(path: string) {
         const previous = history.value.find((item) => item.path === info.path);
         // Restore view + saved page before the first paint so history open does not
         // flash page 1 while persistSettings is in flight.
-        applyComicViewPrefs(previous?.view ?? defaultComicView ?? defaultComicViewPrefs());
+        applyComicViewPrefs(previous?.view ?? readerRuntime.defaultComicView ?? defaultComicViewPrefs());
         let index = 0;
         let offset = 0;
         if (info.initialIndex != null) {
@@ -3889,38 +2437,16 @@ export async function showAbout() {
   about.value = await invoke<AboutInfo>("system_info");
 }
 
-export async function clearHistory() {
-  await writeHistoryList([]);
-}
-
-export async function removeHistory(path: string) {
-  await mutateHistoryOnDisk((disk) => disk.filter((item) => item.path !== path));
-}
-
-/** Re-read shared history from disk (e.g. when opening the Recent menu). */
-export async function refreshHistoryFromStore() {
-  if (!historyStore) return;
-  history.value = sortHistoryList(await readHistoryEntriesFromStore(), settings.historyCount);
-}
-
-export async function setLocale(next: Locale, opts?: { fromPeer?: boolean }) {
-  i18n.global.locale.value = next;
-  if (!opts?.fromPeer) {
-    await persistSettings();
-  }
-  await syncTitle();
-}
-
-export { screenScale };
 
 export async function boot() {
   if (started) return;
   started = true;
+  readerRuntime.syncTitle = syncTitle;
   ensureFocusTapGuard();
   bindDisplayScale();
   await restore();
-  if (store) await initWindowState(store);
-  ready = true;
+  await initWindowState();
+  readerRuntime.ready = true;
   void syncAppNetworkConfig();
   void refreshTranslationPrereqs();
   void syncTitle();
@@ -3934,7 +2460,7 @@ export async function boot() {
       }),
     );
   }
-  persistedSettingsBaseline = captureSettingsPersistBaseline();
+  markSettingsPersistBaseline();
   if (inTauri()) {
     // Shell icons are cheap; refresh once after startup so association changes stick.
     const scheduleTypeIconRefresh = () => {
@@ -3953,30 +2479,7 @@ export async function boot() {
       window.setTimeout(scheduleTypeIconRefresh, 4_000);
     }
   }
-  watch(
-    settings,
-    () => {
-      if (!ready || suppressSettingsPersist) return;
-      collectDirtySettingsKeys();
-      if (dirtySettingsKeys.size) schedulePersistSettings();
-    },
-    { deep: true },
-  );
-  watch(
-    () =>
-      [
-        settings.proxyEnabled,
-        settings.proxyType,
-        settings.proxyHost,
-        settings.proxyPort,
-        settings.proxyUser,
-        settings.proxyPass,
-      ] as const,
-    () => {
-      if (!ready) return;
-      void syncAppNetworkConfig();
-    },
-  );
+  startSettingsPersistWatch();
   // PDF rasterize ↔ extract: cancel in-flight work, drop the other mode's cache, reopen.
   watch(
     () => settings.pdfRasterize,
@@ -4169,7 +2672,7 @@ export async function boot() {
   // (unless launched with an explicit file path).
   const isPrimary = await invoke<boolean>("is_primary_instance");
   const resume =
-    isPrimary && !launchPath && settings.autoLoadHistory && resumeSession
+    isPrimary && !launchPath && settings.autoLoadHistory && readerRuntime.resumeSession
       ? history.value[0]?.path
       : undefined;
   if (!launchPath && !resume) showEmpty.value = true;
@@ -4326,6 +2829,8 @@ let rememberTimer = 0;
 let watchPath = "";
 let lastStamp = "";
 let reloadingCurrent = false;
+/** Set while Tauri CloseRequested is flushing — suppresses racing beforeunload writes. */
+let tauriCloseFlushInFlight = false;
 
 async function pollCurrentStamp() {
   if (!settings.syncCurrentFile || !inTauri() || !comic.value) return;
@@ -4359,41 +2864,26 @@ async function pollCurrentStamp() {
   }
 }
 
-function clampOffset(value: number | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
-  return Math.min(1, Math.max(0, value));
-}
 
 export function scheduleRemember() {
-  if (!ready || !comic.value) return;
+  if (!readerRuntime.ready || !comic.value) return;
   window.clearTimeout(rememberTimer);
   rememberTimer = window.setTimeout(() => void rememberSession(), 400);
 }
 
-async function syncCacheDirFromBackend() {
-  if (!inTauri()) return;
-  try {
-    // Resolved path is for UI only — do not write it back as a custom pin.
-    settings.cacheDir = await getCacheDir();
-  } catch {
-    settings.cacheDir = "";
-  }
-}
 
 async function restore() {
   if (inTauri()) {
-    const storePath = await getReaderStorePath();
-    // autoSave must stay off: every set() would rewrite the whole in-memory cache and
-    // race the convert tool process on reader.json (theme clobber on close-order).
-    store = await load(storePath, { autoSave: false, defaults: {} });
-    historyStore = await load(await getHistoryStorePath(), { autoSave: false, defaults: {} });
-    const savedApp = await store.get<Partial<AppSettings>>(STORE_KEY_APP);
-    const savedReader = await store.get<Partial<ReaderPrefs> & Record<string, unknown>>(STORE_KEY_READER);
-    const savedTheme = await store.get<ThemeName>(STORE_KEY_THEME);
-    const savedPasswordBook = await store.get<unknown>(STORE_KEY_PASSWORD_BOOK);
-    const savedHistory = await historyStore.get<HistoryItem[]>(STORE_KEY_HISTORY);
-    const savedLocale = await store.get<Locale>(STORE_KEY_LOCALE);
-    const savedResume = await store.get<boolean>("resumeSession");
+    const root = await readReaderStore();
+    const savedApp = root ? (asRecord(root[STORE_KEY_APP]) as Partial<AppSettings> | null) : null;
+    const savedReader = root
+      ? (asRecord(root[STORE_KEY_READER]) as (Partial<ReaderPrefs> & Record<string, unknown>) | null)
+      : null;
+    const savedTheme = root ? (root[STORE_KEY_THEME] as ThemeName | undefined) : null;
+    const savedPasswordBook = root ? root[STORE_KEY_PASSWORD_BOOK] : null;
+    const savedHistory = (await readHistoryEntries()) as HistoryItem[] | null;
+    const savedLocale = root ? (root[STORE_KEY_LOCALE] as Locale | undefined) : null;
+    const savedResume = root ? (root.resumeSession as boolean | undefined) : null;
     applySettings({
       ...(savedApp ?? {}),
       ...(savedReader ?? {}),
@@ -4408,12 +2898,10 @@ async function restore() {
     setZoom(settings.zoom);
     snapshotDefaultComicView();
     history.value = normalizeHistoryList(savedHistory);
-    resumeSession = savedResume !== false;
+    readerRuntime.resumeSession = savedResume !== false;
     if (isLocale(savedLocale)) i18n.global.locale.value = savedLocale;
-    else {
-      i18n.global.locale.value = detectSystemLocale();
-      await store.set(STORE_KEY_LOCALE, i18n.global.locale.value);
-    }
+    else i18n.global.locale.value = detectSystemLocale();
+    readerRuntime.persistedLocale = i18n.global.locale.value;
     const sessionAfterLoad = pickTranslationSessionPrefs(settings.translation);
     settings.translation = await hydrateTranslationSecretsFromVault(settings.translation);
     settings.translation = mergeLoadedTranslation(settings.translation, sessionAfterLoad);
@@ -4426,310 +2914,6 @@ async function restore() {
   history.value = [];
 }
 
-let settingsPersistTimer = 0;
-let settingsPersistChain: Promise<void> = Promise.resolve();
-let historyPersistChain: Promise<void> = Promise.resolve();
-/** Set while Tauri CloseRequested is flushing — suppresses racing beforeunload writes. */
-let tauriCloseFlushInFlight = false;
-
-function schedulePersistSettings() {
-  if (!ready) return;
-  window.clearTimeout(settingsPersistTimer);
-  settingsPersistTimer = window.setTimeout(() => {
-    void persistSettings();
-  }, 250);
-}
-
-/**
- * Top-level settings/reader keys this process mutated since the last successful persist.
- * Persist merges only these onto a freshly reloaded disk snapshot (cross-process RMW).
- */
-const dirtySettingsKeys = new Set<string>();
-
-/** Baseline used to detect dirty keys (plain JSON clones; `cacheDir` excluded). */
-let persistedSettingsBaseline: Record<string, unknown> | null = null;
-
-/** Display-only; never pin an absolute path from memory onto disk. */
-const SETTINGS_PERSIST_SKIP = new Set<string>(["cacheDir"]);
-
-function settingsPersistEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true;
-  try {
-    return JSON.stringify(left) === JSON.stringify(right);
-  } catch {
-    return false;
-  }
-}
-
-function cloneSettingsPersistValue(value: unknown): unknown {
-  if (value === undefined) return undefined;
-  try {
-    return JSON.parse(JSON.stringify(value));
-  } catch {
-    return value;
-  }
-}
-
-function captureSettingsPersistBaseline(): Record<string, unknown> {
-  const raw = toRaw(settings) as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(raw)) {
-    if (SETTINGS_PERSIST_SKIP.has(key)) continue;
-    if (!isPersistedPrefKey(key)) continue;
-    out[key] = cloneSettingsPersistValue(raw[key]);
-  }
-  return out;
-}
-
-function rememberPersistedSetting(key: string, value: unknown) {
-  if (!persistedSettingsBaseline || SETTINGS_PERSIST_SKIP.has(key)) return;
-  persistedSettingsBaseline[key] = cloneSettingsPersistValue(value);
-}
-
-function collectDirtySettingsKeys() {
-  if (!persistedSettingsBaseline) return;
-  const raw = toRaw(settings) as Record<string, unknown>;
-  for (const key of Object.keys(raw)) {
-    if (SETTINGS_PERSIST_SKIP.has(key)) continue;
-    if (!isPersistedPrefKey(key)) continue;
-    if (!settingsPersistEqual(raw[key], persistedSettingsBaseline[key])) {
-      dirtySettingsKeys.add(key);
-    }
-  }
-}
-
-function buildPersistPatchValue(key: string, raw: Record<string, unknown>): unknown {
-  if (key === "passwordBook") {
-    return normalizePasswordBook(raw.passwordBook);
-  }
-  if (key === "historyCount") {
-    return clampInt(raw.historyCount, 0, Number.MAX_SAFE_INTEGER, 20);
-  }
-  return cloneSettingsPersistValue(raw[key]);
-}
-
-async function persistSettings() {
-  if (!ready) return;
-  window.clearTimeout(settingsPersistTimer);
-  settingsPersistChain = settingsPersistChain
-    .catch(() => {})
-    .then(() =>
-      withStoreWriteLock(async () => {
-        collectDirtySettingsKeys();
-        const dirtyKeys = Array.from(dirtySettingsKeys);
-        dirtySettingsKeys.clear();
-        if (store) {
-          const readerStore = store;
-          const locale = i18n.global.locale.value;
-          await withReaderJsonLock(async () => {
-            if (!dirtyKeys.length) {
-              // Locale-only (or no-op): still reload — never save() a stale full cache.
-              await readerStore.reload({ ignoreDefaults: true });
-              const diskLocale = await readerStore.get(STORE_KEY_LOCALE);
-              if (diskLocale !== locale) {
-                await readerStore.set(STORE_KEY_LOCALE, locale);
-                await readerStore.save();
-              }
-              return;
-            }
-            let vaultOk = false;
-            const touchingTranslation = dirtyKeys.includes("translation");
-            if (touchingTranslation) {
-              try {
-                await persistTranslationSecretsToVault(
-                  syncAiApiKeyIntoVendorSlot(settings.translation),
-                );
-                vaultOk = true;
-              } catch {
-                vaultOk = false;
-              }
-            }
-            // RMW under cross-process lock (convert patches share this lock).
-            await readerStore.reload({ ignoreDefaults: true });
-            const raw = toRaw(settings) as Record<string, unknown>;
-            const appPatch: Record<string, unknown> = {};
-            const readerPatch: Record<string, unknown> = {};
-            let translationTouched = false;
-            for (const key of dirtyKeys) {
-              if (SETTINGS_PERSIST_SKIP.has(key)) continue;
-              if (key === "translation") {
-                // Re-read live prefs: model list pull can finish while this persist is in flight.
-                const liveTranslation = syncAiApiKeyIntoVendorSlot(settings.translation);
-                const shared = vaultOk
-                  ? stripTranslationSecretsForDisk(liveTranslation)
-                  : liveTranslation;
-                appPatch.translation = stripTranslationSessionPrefs(shared);
-                readerPatch.translation = pickTranslationSessionPrefs(liveTranslation);
-                translationTouched = true;
-                continue;
-              }
-              const value = buildPersistPatchValue(key, raw);
-              if (key === STORE_KEY_THEME) {
-                await readerStore.set(STORE_KEY_THEME, value);
-                rememberPersistedSetting(key, value);
-                continue;
-              }
-              if (key === STORE_KEY_PASSWORD_BOOK) {
-                await readerStore.set(STORE_KEY_PASSWORD_BOOK, value);
-                rememberPersistedSetting(key, value);
-                continue;
-              }
-              if (isReaderPrefsKey(key) || isReaderSharedKey(key)) {
-                readerPatch[key] = value;
-                continue;
-              }
-              if (isAppPrefKey(key)) {
-                appPatch[key] = value;
-              }
-            }
-            if (Object.keys(appPatch).length) {
-              const disk =
-                ((await readerStore.get(STORE_KEY_APP)) as Record<string, unknown> | null) ?? {};
-              await readerStore.set(
-                STORE_KEY_APP,
-                toAppPrefsBag({ ...disk, ...appPatch }),
-              );
-              for (const key of Object.keys(appPatch)) {
-                if (key === "translation") continue;
-                rememberPersistedSetting(key, appPatch[key]);
-              }
-            }
-            if (Object.keys(readerPatch).length) {
-              const disk =
-                ((await readerStore.get(STORE_KEY_READER)) as Record<string, unknown> | null) ?? {};
-              await readerStore.set(
-                STORE_KEY_READER,
-                toReaderStoreBag({ ...disk, ...readerPatch }, settings.translation),
-              );
-              for (const key of Object.keys(readerPatch)) {
-                if (key === "translation") continue;
-                rememberPersistedSetting(key, readerPatch[key]);
-              }
-              if (
-                Object.prototype.hasOwnProperty.call(readerPatch, "readingMode")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "modeFits")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "zoom")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "renderProfile")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "brightness")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "contrast")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "saturation")
-                || Object.prototype.hasOwnProperty.call(readerPatch, "translation")
-              ) {
-                snapshotDefaultComicView();
-              }
-            }
-            if (translationTouched) {
-              rememberPersistedSetting(
-                "translation",
-                cloneSettingsPersistValue(toRaw(settings.translation)),
-              );
-            }
-            await readerStore.set(STORE_KEY_LOCALE, locale);
-            await readerStore.save();
-          });
-          return;
-        }
-        // No store (non-Tauri): keep in-memory only.
-        persistedSettingsBaseline = captureSettingsPersistBaseline();
-      }),
-    );
-  await settingsPersistChain;
-}
-
-function normalizeHistoryItem(raw: Partial<HistoryItem> & { path?: string }): HistoryItem | null {
-  const path = typeof raw.path === "string" ? raw.path.trim() : "";
-  if (!path) return null;
-  const index = typeof raw.index === "number" && Number.isFinite(raw.index) ? Math.max(0, Math.floor(raw.index)) : 0;
-  const offset = clampOffset(raw.offset);
-  const title = typeof raw.title === "string" ? raw.title : "";
-  const updatedAt =
-    typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? Math.max(0, raw.updatedAt) : 0;
-  const view = normalizeComicViewPrefs(raw.view);
-  return view
-    ? { path, index, offset, title, updatedAt, view }
-    : { path, index, offset, title, updatedAt };
-}
-
-function normalizeHistoryList(raw: HistoryItem[] | null | undefined): HistoryItem[] {
-  if (!Array.isArray(raw)) return [];
-  const out: HistoryItem[] = [];
-  for (const entry of raw) {
-    const item = normalizeHistoryItem(entry ?? {});
-    if (item) out.push(item);
-  }
-  return out;
-}
-
-function sortHistoryList(items: HistoryItem[], limit: number): HistoryItem[] {
-  return [...items]
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path))
-    .slice(0, Math.max(0, limit));
-}
-
-/** Insert or replace one entry on the shared disk list (by path / newer `updatedAt`). */
-function upsertHistoryEntry(disk: HistoryItem[], item: HistoryItem, limit: number): HistoryItem[] {
-  const next = disk.filter((entry) => entry.path !== item.path);
-  const prev = disk.find((entry) => entry.path === item.path);
-  if (prev && prev.updatedAt > item.updatedAt) {
-    return sortHistoryList(disk, limit);
-  }
-  next.push(item);
-  return sortHistoryList(next, limit);
-}
-
-/** Reload may fail before the first save creates `history.json` — treat as empty. */
-async function readHistoryEntriesFromStore(): Promise<HistoryItem[]> {
-  if (!historyStore) return [];
-  try {
-    await historyStore.reload({ ignoreDefaults: true });
-  } catch {
-    // File missing on first run (os error 2) — keep in-memory defaults.
-  }
-  return normalizeHistoryList(await historyStore.get<HistoryItem[]>(STORE_KEY_HISTORY));
-}
-
-async function writeHistoryEntriesToStore(items: HistoryItem[]) {
-  if (!historyStore) return;
-  await historyStore.set(STORE_KEY_HISTORY, items);
-  await historyStore.save();
-}
-
-async function writeHistoryList(items: HistoryItem[]) {
-  historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
-    const limit = Math.max(0, settings.historyCount);
-    const next = sortHistoryList(items, limit);
-    history.value = next;
-    await writeHistoryEntriesToStore(next);
-  });
-  await historyPersistChain;
-}
-
-async function mutateHistoryOnDisk(mutate: (disk: HistoryItem[]) => HistoryItem[]) {
-  historyPersistChain = historyPersistChain.catch(() => {}).then(async () => {
-    const limit = Math.max(0, settings.historyCount);
-    if (!historyStore) {
-      history.value = sortHistoryList(mutate(history.value), limit);
-      return;
-    }
-    const disk = await readHistoryEntriesFromStore();
-    const next = sortHistoryList(mutate(disk), limit);
-    history.value = next;
-    await writeHistoryEntriesToStore(next);
-  });
-  await historyPersistChain;
-}
-
-/** Reload disk, merge a single entry, write back — never the whole in-memory list. */
-async function persistHistoryEntry(item: HistoryItem) {
-  await mutateHistoryOnDisk((disk) => upsertHistoryEntry(disk, item, settings.historyCount));
-}
-
-async function setResumeSession(next: boolean) {
-  if (resumeSession === next) return;
-  resumeSession = next;
-  if (!ready || !store) return;
-  await store.set("resumeSession", next);
-}
 
 async function upsertHistory(opts?: { force?: boolean }) {
   if (!comic.value || pageCount.value === 0) return;

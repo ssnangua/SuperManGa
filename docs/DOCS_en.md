@@ -42,7 +42,7 @@ File associations, context menu, WebView2 checks, and Windows Media OCR are Wind
 |---|---|
 | **Node.js** | Version in [`.node-version`](../.node-version) (currently `22.22.2`) |
 | **Rust** | Stable toolchain compatible with Tauri 2 |
-| **Windows** | Visual Studio **C++ build tools**; **WebView2** Evergreen (usually present on Win10/11; portable builds check at startup and show a native prompt + Microsoft download link if missing) |
+| **Windows** | Visual Studio **C++ build tools**; **WebView2** Evergreen (usually present on Win10/11; startup checks and shows a native prompt + Microsoft download link if missing). Building the NSIS setup also needs NSIS (the Tauri CLI downloads it on first bundle) |
 | **Linux** | `webkit2gtk-4.1` and build deps (see CI: `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, etc.) |
 | **macOS** | Xcode CLT; system WKWebView |
 
@@ -55,7 +55,7 @@ npm run dev
 ```
 
 - `npm run dev` runs `predev` first (`fetch-pdfium.mjs --optional`); a failed fetch does not block.
-- Encrypted PDFs / PDF rasterization need pdfium; release `beforeBuildCommand` and CI fetch per target and bundle it.
+- Encrypted PDFs / PDF rasterization need pdfium; release `beforeBuildCommand` and CI fetch per target and bundle it. Packages ship only the platform library (`pdfium.dll` / `libpdfium.dylib` / `libpdfium.so`), without `README.md` or `.pdfium-stamp`. Windows installer and portable builds place `pdfium.dll` next to the exe; macOS places `libpdfium.dylib` in `SuperManGa.app/Contents/Resources/`; the Linux deb places `libpdfium.so` in `/usr/lib/SuperManGa/`.
 - Dev server defaults to `http://localhost:1420` (`devUrl` in `tauri.conf.json`).
 
 **Optional UI demo (session-only; no settings persistence):**
@@ -66,11 +66,11 @@ http://localhost:1420/?demo=1
 
 Uses a synthetic 24-page book to exercise the UI. Settings/history persist only via the desktop `reader.json` / `history.json` stores — there is no browser-side storage path.
 
-### 2.3 Local build and Windows portable package
+### 2.3 Local build and Windows artifacts
 
 ```bash
 npm run build         # all platforms: tauri build --no-bundle (no installers)
-npm run build:win     # Windows: compile + portable zip
+npm run build:win     # Windows: NSIS setup + portable zip
 npm run build:mac     # macOS: dmg (cross-compile with -- --target …)
 npm run build:linux   # Linux: deb
 ```
@@ -78,22 +78,23 @@ npm run build:linux   # Linux: deb
 | Script | Role |
 |---|---|
 | `build` | Frontend + Rust with `--no-bundle`; **safe on any host** |
-| `build:win` | Windows only: `build`, then pack `supermanga.exe` (+ pdfium) into `SuperManGa-*-windows-x64.zip` |
+| `build:win` | Windows only: `tauri build --bundles nsis`, then pack the portable zip and rename the setup to `SuperManGa-*-windows-x64-setup.exe` |
 | `build:mac` | macOS only: `tauri build --bundles dmg` |
 | `build:linux` | Linux only: `tauri build --bundles deb` |
 
-Windows artifact:
+Windows artifacts:
 
 ```
+src-tauri/target/release/bundle/nsis/SuperManGa-*-windows-x64-setup.exe
 src-tauri/target/release/bundle/portable/SuperManGa-*-windows-x64.zip
 └── SuperManGa-*-windows-x64
     ├── SuperManGa.exe
     └── pdfium.dll
 ```
 
-**Windows:** On first run the app creates `SuperManGaData/` next to the exe (falls back to the OS app-data directory if not writable).
+**Windows portable:** On first run the app creates `SuperManGaData/` next to the exe (falls back to the OS app-data directory if not writable).
 
-**macOS / Linux:** Default is `SuperManGaData/` under the OS app-data directory (not inside the `.app`, so upgrades do not wipe data).
+**Windows installer / macOS / Linux:** Default is `SuperManGaData/` under the OS app-data directory (not inside the install dir or `.app`, so upgrades do not wipe data). An installed Windows build is detected by `uninstall.exe` next to the exe.
 
 ### 2.4 GitHub Actions release
 
@@ -112,7 +113,7 @@ Workflow: [`.github/workflows/release.yml`](../.github/workflows/release.yml)
 
 | Platform | Artifacts | Min. OS |
 |---|---|---|
-| Windows x64 | `SuperManGa-*-windows-x64.zip` (portable) | Windows 10+ |
+| Windows x64 | `SuperManGa-*-windows-x64-setup.exe` (setup), `SuperManGa-*-windows-x64.zip` (portable) | Windows 10+ |
 | macOS arm64 | `SuperManGa-*-macos-arm64.dmg` | macOS 11+ |
 | macOS x64 | `SuperManGa-*-macos-x64.dmg` | macOS 10.15+ |
 | Linux arm64 | `SuperManGa-*-linux-arm64.deb` | Ubuntu 22.04+ / Debian 12+ |
@@ -220,6 +221,7 @@ SuperManGaData.zip
 The zip already includes the `SuperManGaData/` folder. Unpack it into the parent of the data root:
 
 - Windows portable: next to the exe
+- Windows installer: `%APPDATA%\dev.ssnangua.supermanga\`
 - macOS: `~/Library/Application Support/dev.ssnangua.supermanga/`
 - Linux: `~/.local/share/dev.ssnangua.supermanga/`
 
@@ -246,6 +248,7 @@ SuperManGa/
 ├── scripts/
 │   ├── fetch-pdfium.mjs
 │   ├── pack-portable.mjs
+│   ├── pack-installer.mjs
 │   ├── bundle-data.mjs
 │   └── check-i18n.mjs
 ├── tools/                    # Offline tooling (not shipped in the app)
@@ -255,7 +258,14 @@ SuperManGa/
 │   ├── main.ts               # Main window entry
 │   ├── log-main.ts / LogApp.vue
 │   ├── App.vue
-│   ├── reader.ts             # Reading state, open comic, settings, shortcuts
+│   ├── reader.ts             # Public entry: open comic, reading session, OCR, shortcuts
+│   ├── reader/               # Settings, history, UI flags, comic view, session state
+│   │   ├── types.ts / fits.ts / paths.ts / env.ts / runtime.ts
+│   │   ├── settings.ts       # Settings reactive bag, persist, shortcuts, theme
+│   │   ├── history.ts
+│   │   ├── ui.ts             # Dialogs, sidebar, and fullscreen overlay flags
+│   │   ├── view.ts           # Per-comic reading view
+│   │   └── state.ts          # Open comic, page index, split-page session state
 │   ├── i18n.ts               # Five UI locales
 │   ├── components/           # Reader UI, BookDirView, settings, OCR/neural dialogs; shared App* controls and AppPageThumbGrid
 │   ├── composables/
@@ -269,10 +279,12 @@ SuperManGa/
 │       └── updateCheck.ts
 └── src-tauri/
     ├── tauri.conf.json       # productName: SuperManGa
+    ├── tauri.windows.conf.json / tauri.macos.conf.json / tauri.linux.conf.json
     ├── Cargo.toml            # package name: supermanga
     ├── capabilities/
     ├── icons/
-    ├── resources/pdfium/     # fetch output (often gitignored)
+    ├── windows/hooks.nsh     # NSIS: remove the old resources/pdfium layout
+    ├── resources/pdfium/     # fetch output (often gitignored; packaging copies only the library)
     └── src/
         ├── main.rs / lib.rs  # Entry: protocols, invoke handlers, setup
         ├── commands.rs       # open_path, bookmarks, list_book_dir, system info, …
@@ -289,7 +301,7 @@ SuperManGa/
         ├── macos_dock_menu.rs # macOS Dock “Open New Window”
         ├── windows_jumplist.rs # Windows taskbar Jump List “Open New Window”
         ├── linux/supermanga.desktop # deb Desktop Action “Open New Window”
-        ├── update.rs         # GitHub Releases update check
+        ├── update.rs         # GitHub Releases check; installed Windows builds can download/install in-app
         ├── association.rs    # File associations / context menu (Windows)
         ├── webview2_check.rs # WebView2 probe (Windows only)
         ├── window_state.rs   # Geometry restore; Windows HWND icons
@@ -307,8 +319,9 @@ SuperManGa/
 
 | Script | Role |
 |---|---|
-| [`scripts/fetch-pdfium.mjs`](../scripts/fetch-pdfium.mjs) | Download pdfium for the host or `PDFIUM_TARGET` / `TAURI_ENV_TARGET_TRIPLE` into `src-tauri/resources/pdfium/` |
-| [`scripts/pack-portable.mjs`](../scripts/pack-portable.mjs) | Pack `target/release/supermanga.exe` into a Windows portable zip (with pdfium when available) |
+| [`scripts/fetch-pdfium.mjs`](../scripts/fetch-pdfium.mjs) | Download pdfium for the host or `PDFIUM_TARGET` / `TAURI_ENV_TARGET_TRIPLE` into `src-tauri/resources/pdfium/`; packaging copies only the library to the resource root |
+| [`scripts/pack-portable.mjs`](../scripts/pack-portable.mjs) | Pack `target/release/SuperManGa.exe` into a Windows portable zip (with pdfium when available) |
+| [`scripts/pack-installer.mjs`](../scripts/pack-installer.mjs) | Rename the NSIS setup exe to `SuperManGa-*-windows-x64-setup.exe` |
 | [`scripts/bundle-data.mjs`](../scripts/bundle-data.mjs) | Every runtime + model → `tools/pack-data/data/SuperManGaData.zip` (prefers local pack-data; missing packs fall back to Release tag `data`) |
 | [`scripts/check-i18n.mjs`](../scripts/check-i18n.mjs) | Ensure locale key parity in `src/i18n.ts` and scan for undeclared `$t` / `t(` keys |
 | [`scripts/sync-version.mjs`](../scripts/sync-version.mjs) | Copy `package.json` version to Cargo.toml, Cargo.lock, tauri.conf, and README; runs from `npm version` |
@@ -434,7 +447,7 @@ Distinct from **bookshelf** host: **bookDir** is the in-reader **sibling-directo
 | Item | Detail |
 |---|---|
 | Entry | Toolbar button / shortcut `D` (shortcut id `bookDir`); mutually exclusive with thumbnails |
-| State | `reader.ts`: `bookDirOpen`, `bookDirPath`, `bookDirHasCurrent`, `bookDirLocateRequest`, `bookDirCoverPickActive`, `bookDirCoverPickOpening` |
+| State | `reader/ui.ts`: `bookDirOpen`, `bookDirPath`; `reader.ts`: `bookDirHasCurrent`, `bookDirLocateRequest`, `bookDirCoverPickActive`, `bookDirCoverPickOpening` |
 | Frontend | [`BookDirView.vue`](../src/components/BookDirView.vue), [`lib/bookDir.ts`](../src/lib/bookDir.ts), page grid [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) |
 | Backend | [`book_dir.rs`](../src-tauri/src/book_dir.rs): `list_book_dir`, `peek_book_cover`, `list_book_cover_pages`, `book_cover_pick_needs_extract`, `begin_book_cover_pick`, `peek_book_cover_page`, `set_book_cover_page`, `end_book_cover_pick`, `file_type_icon` |
 | Protocol | `cover` (cover WebP / raw peek, cover-pick originals, extension type icons); keys like `covers/…`, `covers/pick/{index}`, `type-icons/…` |
@@ -574,8 +587,8 @@ Commands: `ocr_translate_page`, `cancel_ocr_translate`, `translate_text_cmd`, `l
 ### F) Settings & SuperManGaData layout
 
 **Release default root:**  
-- Windows: `<exe_dir>/SuperManGaData` (falls back to OS app data if not writable)  
-- macOS / Linux: `<OS app data>/SuperManGaData`  
+- Windows portable: `<exe_dir>/SuperManGaData` (falls back to OS app data if not writable)  
+- Windows installer / macOS / Linux: `<OS app data>/SuperManGaData`  
 
 **Debug** always uses `<OS app data>/SuperManGaData`.  
 Custom path is recorded in `data-root.json` under the fixed OS app-data directory (locator always stays there). Runtime IPC lives beside that locator (`ipc/`), not under the movable data root.
@@ -599,13 +612,13 @@ SuperManGaData/
 └── convert-tmp/         # Batch convert scratch
 ```
 
-`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader.ts` merges one live reactive bag. On disk, `theme` / `locale` / `passwordBook` sit at the top level; `app` holds process-wide options (updates, proxy, translation services, shell integration); `reader` holds reading behavior and view prefs; `convert` holds convert options; `readerWindow` / `convertWindow` / `logWindow` hold each window’s geometry. Writers persist `reader.json`; other processes reload shared fields when the OS watcher reports the file (or `data-root.json`) changed. `reader.translation` holds the shared translation provider, target language, and overlay text style, plus default OCR engine / detector / source language (comics already in history use that entry’s `view` for the OCR picks); `app.translation` holds secrets and service config. `ReaderPrefs` includes the reading canvas `backgroundColor`, with `themeBackgroundColors.{dark,light}` remembering per-theme custom backgrounds across theme toggles (so defaults do not wipe user colors). Settings → General can enable the shared password book (top-level `passwordBook`, reader switch `reader.passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all. Cover cache and type-icon cache can be cleared separately in settings (independent of comic cache, etc.).
+`app_cache.rs` exposes `get_cache_dir`, `set_cache_dir`, `migrate_cache_dir`, etc. Settings UI lives in `SettingsDialog` and related panels; `reader/settings.ts` merges one live reactive bag. On disk, `theme` / `locale` / `passwordBook` sit at the top level; `app` holds process-wide options (updates, proxy, translation services, shell integration); `reader` holds reading behavior and view prefs; `convert` holds convert options; `readerWindow` / `convertWindow` / `logWindow` hold each window’s geometry. Reads and writes of `reader.json` and `history.json` run on the backend. Startup only reads files that already exist; a missing file means in-memory defaults, and no empty file is created. A write locks, reads the current file, merges the keys being saved, and writes atomically; `app` and `reader` merge only the fields in that write. A missing file is created from that patch. Other processes reload shared fields when the OS watcher reports the file (or `data-root.json`) changed. `reader.translation` holds the shared translation provider, target language, and overlay text style, plus default OCR engine / detector / source language (comics already in history use that entry’s `view` for the OCR picks); `app.translation` holds secrets and service config. `ReaderPrefs` stores the reading-canvas colors in `themeBackgroundColors.{dark,light}`; runtime `backgroundColor` is the slot for the active theme. At startup Rust injects `theme`, `locale`, and `themeBackgroundColors` into `window.__SUPERMANGA_BOOT__`. First paint uses the canvas color for the current theme; when `locale` is saved, the UI starts in that language, otherwise it uses the system language. Settings → General can enable the shared password book (top-level `passwordBook`, reader switch `reader.passwordBookEnabled`, on by default): encrypted opens try the list first; `PasswordBookDialog` can add/remove entries and confirms before clear-all. Cover cache and type-icon cache can be cleared separately in settings (independent of comic cache, etc.).
 
 Shared UI primitives (`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon`, …) follow an Element-like API: `AppButton` supports `type` / `plain` / `text` / `link`, `typeOnHover` (default chrome until hover applies type), and `underline`. Destructive clears typically use `plain` + `type="warning"` + `typeOnHover`. `AppIcon` sizes via CSS `--icon-size` (parents may override; the `size` prop only sets the variable when passed); raw SVGs go through `normalizeSvg` (strip xml / fixed width-height). Focus accent on buttons is `:focus-visible` only (no leftover ring after mouse click).
 
 ---
 
-### G) Update check (primary instance only)
+### G) Update check and Windows self-update
 
 ```mermaid
 sequenceDiagram
@@ -623,13 +636,18 @@ sequenceDiagram
   else Primary and checkUpdateOnStartup
     UI->>API: check_app_update(network)
     API->>GH: GET …/repos/ssnangua/SuperManGa/releases/latest
-    GH-->>API: tag_name / html_url
+    GH-->>API: tag_name / html_url / assets
     API-->>UI: UpdateCheckResult
     opt Newer release
-      UI->>UI: UpdateAvailableDialog (notify only; no in-app install)
+      UI->>UI: UpdateAvailableDialog
     end
   end
 ```
+
+The flow follows ColorTxt:
+
+- **Installed Windows build** (`uninstall.exe` next to the exe): ask whether to download → in-app setup download with progress → ask to quit and install. The installer runs with `/P /UPDATE /R`. If the user chooses Later, quitting the app still installs (without relaunching).
+- **Windows portable / macOS / Linux:** notify only and open the GitHub download page. Portable builds also say that in-app update is unavailable.
 
 Manual “Check for updates” is not gated on primary; silent startup check and “auto-open last comic” share the primary-instance gate.
 
@@ -655,25 +673,25 @@ Independent of the reader session: Tools → Batch Convert to .cbz opens a **sep
 | Reading core (open / navigate / chapters / bookmarks) | ✓ | ✓ | ✓ | |
 | `comic` / `neural` / `cover` protocols | ✓ | ✓ | ✓ | **Origins differ:** Win/Android use `http://*.localhost`; others use `scheme://localhost` |
 | Book-directory type icons | ✓ | best-effort | best-effort | Full shell icons on Windows; may fall back elsewhere |
-| pdfium | ✓ | ✓ | ✓ | `fetch-pdfium` / CI per target triple |
+| pdfium | ✓ | ✓ | ✓ | `fetch-pdfium` / CI per target triple; packages ship only the library (Windows next to the exe, macOS in `Contents/Resources/`, Linux in `/usr/lib/SuperManGa/`) |
 | System font listing | ✓ | ✓ | ✓ | |
 | Most OCR (manga-ocr, Paddle, MIT-48, EasyOCR) | ✓ | ✓ | ✓ | Needs ORT + asset packs |
 | ORT / neural upscale | ✓ | ✓ | ✓ | CUDA etc. depend on platform/assets |
-| **WebView2 startup check** | ✓ | — | — | Portable has no installer bootstrapper; exits if missing |
+| **WebView2 startup check** | ✓ | — | — | Portable has no installer bootstrapper; exits if missing. The setup package can bootstrap WebView2 |
 | **File associations / context menu** | ✓ | — | — | Registered in Settings; `association.rs` |
 | **Windows Media OCR** | ✓ | — | — | `ocr/win_ocr.rs` |
 | Primary-instance mutex | ✓ | ✓ | ✓ | Win mutex / Unix flock; only primary auto-resumes last comic |
 | **Launcher opens new instance** | ✓ | ✗* | ✓† | Win Start / Linux app menu often start another process; *macOS Launchpad & Dock left-click both `'rapp'`-focus; †taskbar usually focuses |
 | Taskbar/Dock “Open New Window” | ✓ | ✓ | ✓ | Win Jump List / macOS Dock menu / Linux `.desktop` Actions → new process |
 | **HWND native window icons** | ✓ | — | — | `window_state::apply_native_window_icons` |
-| **Portable zip script** | ✓ | — | — | `pack-portable.mjs`; mac/Linux use dmg / deb |
+| **Windows setup / portable zip** | ✓ | — | — | NSIS `*-setup.exe` + `pack-portable.mjs`; installed builds can self-update in-app |
 | Keyring secrets | ✓ | ✓ | ✓ | `keyring` enables native backends; **file encryption fallback** if keyring fails or the blob exceeds the OS credential size (portable-friendly) |
 
 ---
 
 ## 6. Internationalization (i18n)
 
-UI locales: `zh-CN`, `zh-TW`, `en`, `ja`, `ko` (in [`src/i18n.ts`](../src/i18n.ts)). OS language tags map onto this set; unmatched tags fall back to `en`.
+UI locales: `zh-CN`, `zh-TW`, `en`, `ja`, `ko` (in [`src/i18n.ts`](../src/i18n.ts)). OS language tags map onto this set; unmatched tags fall back to `en`. When `reader.json` already has `locale`, startup injects it into `__SUPERMANGA_BOOT__` so the first paint uses that language.
 
 After editing strings, run:
 

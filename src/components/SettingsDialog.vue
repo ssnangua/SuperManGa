@@ -652,7 +652,7 @@ async function applyAssociations() {
                 <div class="settings-row-controls">
                   <AppButton
                     v-if="!settings.checkUpdateOnStartup"
-                    :disabled="updateUi.phase === 'checking'"
+                    :disabled="updateUi.phase === 'checking' || updateUi.phase === 'downloading'"
                     @click="void checkForUpdates()"
                   >
                     <span v-if="updateUi.phase === 'checking'" class="busy-label">

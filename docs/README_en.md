@@ -34,9 +34,18 @@ Pick an installer for your OS (`v1.3.11`). You can also browse all builds on [Re
 
 | OS | Download | Min. OS |
 | --- | --- | --- |
-| Windows | [![Portable x64](https://img.shields.io/badge/Portable-x64-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMy40NDkgOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-windows-x64.zip) | Windows 10+ |
+| Windows | [![Setup x64](https://img.shields.io/badge/Setup-x64-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMy40NDkgOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-windows-x64-setup.exe) [![Portable x64](https://img.shields.io/badge/Portable-x64-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgMy40NDkgOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-windows-x64.zip) | Windows 10+ |
 | macOS | [![DMG Apple Silicon](https://img.shields.io/badge/DMG-Apple%20Silicon-black?logo=apple&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-macos-arm64.dmg) [![DMG Intel x64](https://img.shields.io/badge/DMG-Intel%20x64-black?logo=apple&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-macos-x64.dmg) | macOS 10.15+ (Apple Silicon: 11+) |
 | Linux | [![deb arm64](https://img.shields.io/badge/deb-arm64-A80030?logo=debian&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-linux-arm64.deb) [![deb x64](https://img.shields.io/badge/deb-x64-A80030?logo=debian&logoColor=white)](https://github.com/ssnangua/SuperManGa/releases/download/v1.3.11/SuperManGa-1.3.11-linux-x64.deb) | Ubuntu 22.04+ / Debian 12+ |
+
+<details>
+<summary>Windows install and usage</summary>
+
+- **Setup:** Run `SuperManGa-*-windows-x64-setup.exe` to install for the current user. The installed build can check for updates, download the new setup, and install it in the app.
+- **Portable:** Unzip `SuperManGa-*-windows-x64.zip` and run `SuperManGa.exe`. A portable build only points you to the download page when a newer version exists.
+- If startup reports that WebView2 is missing, install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The setup package can bootstrap that runtime; the portable zip cannot.
+
+</details>
 
 <details>
 <summary>macOS install and usage</summary>
@@ -74,8 +83,8 @@ Unpack `SuperManGaData.zip` into the app data directory. The path is shown under
 
 Default data directory:
 
-- **Windows**: `SuperManGaData/` next to the executable
-- **macOS** / **Linux**: `SuperManGaData/` under the system app-data directory
+- **Windows portable**: `SuperManGaData/` next to the executable
+- **Windows installer** / **macOS** / **Linux**: `SuperManGaData/` under the system app-data directory
 
 After the pack is in place, the data directory should look like:
 

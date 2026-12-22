@@ -967,10 +967,13 @@ fn try_load_pdfium_with_download(app: &AppHandle) -> Result<Pdfium, String> {
 
 fn candidate_dirs(app: &AppHandle) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    // Prefer shipped / next-to-exe copies over a runtime download cache.
+    // Prefer the packaged library at the resource root / next to the exe.
+    // Nested `pdfium/` paths remain as fallbacks for older bundles and `tauri dev`.
     if let Ok(resource) = app.path().resource_dir() {
+        dirs.push(resource.clone());
         dirs.push(resource.join("pdfium"));
-        dirs.push(resource);
+        // Earlier 1.3.11 bundles kept the fetch folder: `$RESOURCE/resources/pdfium`.
+        dirs.push(resource.join("resources").join("pdfium"));
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {

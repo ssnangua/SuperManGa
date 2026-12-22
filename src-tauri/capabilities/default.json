@@ -32,7 +32,6 @@
     "core:window:allow-set-always-on-top",
     "core:window:allow-is-always-on-top",
     "opener:default",
-    "dialog:default",
-    "store:default"
+    "dialog:default"
   ]
 }

@@ -29,8 +29,7 @@ struct WindowState {
 struct BootPrefs {
     window: Option<WindowState>,
     theme: Theme,
-    /// Active reading-stage color for the current theme.
-    background_color: String,
+    locale: Option<String>,
     theme_background_colors: ThemeBackgroundColors,
 }
 
@@ -44,6 +43,14 @@ fn parse_theme(value: Option<&Value>) -> Theme {
     match value.and_then(|v| v.as_str()).map(str::trim) {
         Some(t) if t.eq_ignore_ascii_case("light") => Theme::Light,
         _ => Theme::Dark,
+    }
+}
+
+fn parse_locale(value: Option<&Value>) -> Option<String> {
+    let raw = value.and_then(|v| v.as_str()).map(str::trim)?;
+    match raw {
+        "zh-CN" | "zh-TW" | "en" | "ja" | "ko" => Some(raw.to_string()),
+        _ => None,
     }
 }
 
@@ -71,62 +78,19 @@ fn normalize_hex(value: Option<&Value>, fallback: &str) -> String {
     fallback.to_string()
 }
 
-fn resolve_canvas(theme: Theme, reader: Option<&Value>) -> ThemeBackgroundColors {
-    let active_fallback = match theme {
-        Theme::Light => CANVAS_LIGHT,
-        _ => CANVAS_DARK,
-    };
-    let active = normalize_hex(reader.and_then(|r| r.get("backgroundColor")), active_fallback);
+fn resolve_canvas(reader: Option<&Value>) -> ThemeBackgroundColors {
     let bag = reader.and_then(|r| r.get("themeBackgroundColors"));
-    let dark = normalize_hex(
-        bag.and_then(|b| b.get("dark")),
-        if matches!(theme, Theme::Dark) {
-            active.as_str()
-        } else {
-            CANVAS_DARK
-        },
-    );
-    let light = normalize_hex(
-        bag.and_then(|b| b.get("light")),
-        if matches!(theme, Theme::Light) {
-            active.as_str()
-        } else {
-            CANVAS_LIGHT
-        },
-    );
-    let mut colors = ThemeBackgroundColors { dark, light };
-    // Match frontend alignCanvas: active stock opposite-theme → snap to theme default.
-    let active_lower = active.to_ascii_lowercase();
-    let stock = active_lower == CANVAS_DARK
-        || active_lower == CANVAS_LIGHT
-        || active_lower == "#f3f3f3";
-    let theme_default = match theme {
-        Theme::Light => CANVAS_LIGHT,
-        _ => CANVAS_DARK,
-    };
-    if stock && active_lower != theme_default {
-        match theme {
-            Theme::Light => colors.light = CANVAS_LIGHT.to_string(),
-            _ => colors.dark = CANVAS_DARK.to_string(),
-        }
+    ThemeBackgroundColors {
+        dark: normalize_hex(bag.and_then(|b| b.get("dark")), CANVAS_DARK),
+        light: normalize_hex(bag.and_then(|b| b.get("light")), CANVAS_LIGHT),
     }
-    // Both slots collapsed to one stock color → restore defaults.
-    if colors.dark == colors.light
-        && (colors.dark == CANVAS_DARK
-            || colors.dark == CANVAS_LIGHT
-            || colors.dark == "#f3f3f3")
-    {
-        colors.dark = CANVAS_DARK.to_string();
-        colors.light = CANVAS_LIGHT.to_string();
-    }
-    colors
 }
 
 fn load_boot_prefs(app: &AppHandle) -> BootPrefs {
     let fallback = BootPrefs {
         window: None,
         theme: Theme::Dark,
-        background_color: CANVAS_DARK.to_string(),
+        locale: None,
         theme_background_colors: ThemeBackgroundColors {
             dark: CANVAS_DARK.to_string(),
             light: CANVAS_LIGHT.to_string(),
@@ -145,16 +109,13 @@ fn load_boot_prefs(app: &AppHandle) -> BootPrefs {
         Err(_) => return fallback,
     };
     let theme = parse_theme(root.get("theme"));
-    let colors = resolve_canvas(theme, root.get("reader"));
-    let background_color = match theme {
-        Theme::Light => colors.light.clone(),
-        _ => colors.dark.clone(),
-    };
+    let locale = parse_locale(root.get("locale"));
+    let colors = resolve_canvas(root.get("reader"));
     let window = parse_window_state(root.get("readerWindow"));
     BootPrefs {
         window,
         theme,
-        background_color,
+        locale,
         theme_background_colors: colors,
     }
 }
@@ -288,23 +249,35 @@ fn boot_inject_script(prefs: &BootPrefs) -> String {
         Theme::Light => "light",
         _ => "dark",
     };
-    let boot = json!({
+    let mut boot = json!({
         "theme": theme,
-        "backgroundColor": prefs.background_color,
         "themeBackgroundColors": {
             "dark": prefs.theme_background_colors.dark,
             "light": prefs.theme_background_colors.light,
         },
     });
-    // serde_json produces safe JS object literals for our hex/theme strings.
+    if let Some(locale) = prefs.locale.as_deref() {
+        boot["locale"] = json!(locale);
+    }
+    // serde_json produces safe JS object literals for our hex/theme/locale strings.
     format!(
-        r#"(function(){{var boot={boot};window.__SUPERMANGA_BOOT__=boot;var light=boot.theme==="light";document.documentElement.classList.toggle("theme-light",light);document.documentElement.style.colorScheme=boot.theme;document.documentElement.style.background=boot.backgroundColor;}})();"#,
+        r#"(function(){{var boot={boot};window.__SUPERMANGA_BOOT__=boot;var light=boot.theme==="light";var canvas=light?boot.themeBackgroundColors.light:boot.themeBackgroundColors.dark;document.documentElement.classList.toggle("theme-light",light);document.documentElement.style.colorScheme=boot.theme;document.documentElement.style.background=canvas;if(boot.locale)document.documentElement.lang=boot.locale;if(window.__SUPERMANGA_APPLY_BOOT_LOCALE__)window.__SUPERMANGA_APPLY_BOOT_LOCALE__();}})();"#,
         boot = boot
     )
 }
 
 fn inject_boot(window: &WebviewWindow, prefs: &BootPrefs) {
     let _ = window.eval(boot_inject_script(prefs));
+}
+
+/// Boot script for tool / log windows created after `reader.json` is readable.
+pub fn ui_boot_script(app: &AppHandle) -> String {
+    boot_inject_script(&load_boot_prefs(app))
+}
+
+/// Re-inject boot prefs into an already created window.
+pub fn inject_ui_boot(app: &AppHandle, window: &WebviewWindow) {
+    inject_boot(window, &load_boot_prefs(app));
 }
 
 /// Geometry + native chrome theme while still hidden. Visibility waits for

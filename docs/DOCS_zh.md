@@ -42,7 +42,7 @@ SuperManGa 是 **Vue 3 + Tauri 2** 的桌面应用：一次打开一个文件夹
 |---|---|
 | **Node.js** | 版本见仓库根目录 [`.node-version`](../.node-version)（当前为 `22.22.2`） |
 | **Rust** | stable 工具链；与 Tauri 2 兼容 |
-| **Windows** | Visual Studio **C++ 生成工具**；**WebView2** Evergreen（Win10/11 通常已带；便携版启动前会检测，缺失则原生提示并打开微软下载页） |
+| **Windows** | Visual Studio **C++ 生成工具**；**WebView2** Evergreen（Win10/11 通常已带；启动前会检测，缺失则原生提示并打开微软下载页）。打 NSIS 安装包时还需本机 NSIS（Tauri CLI 首次打包会下载） |
 | **Linux** | `webkit2gtk-4.1` 及构建依赖（见 CI：`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`patchelf` 等） |
 | **macOS** | Xcode CLT；使用系统 WKWebView |
 
@@ -55,7 +55,7 @@ npm run dev
 ```
 
 - `npm run dev` 会先跑 `predev`（`fetch-pdfium.mjs --optional`），拉取失败不阻断。
-- 加密 PDF / PDF 栅格化依赖 pdfium；发版时 `beforeBuildCommand` 与 CI 会按目标平台拉取并打进包。
+- 加密 PDF / PDF 栅格化依赖 pdfium；发版时 `beforeBuildCommand` 与 CI 会按目标平台拉取并打进包。安装包 / 便携包只带对应平台的库文件（Windows：`pdfium.dll`；macOS：`libpdfium.dylib`；Linux：`libpdfium.so`），不带 `README.md` 和 `.pdfium-stamp`。Windows 安装版与便携版都把 `pdfium.dll` 放在 exe 同级；macOS 放在 `SuperManGa.app/Contents/Resources/`；Linux deb 放在 `/usr/lib/SuperManGa/`。
 - 开发服务器默认 `http://localhost:1420`（见 `tauri.conf.json` 的 `devUrl`）。
 
 **可选 UI 演示（仅会话内，不持久化设置）：**
@@ -66,11 +66,11 @@ http://localhost:1420/?demo=1
 
 用程序生成的 24 页演示界面与阅读交互。设置/历史仍只由桌面端 `reader.json` / `history.json` 持久化；纯浏览器下无后端存储。
 
-### 2.3 本机构建与 Windows 便携包
+### 2.3 本机构建与 Windows 产物
 
 ```bash
 npm run build         # 各平台：tauri build --no-bundle（不打安装包）
-npm run build:win     # Windows：编译 + 打 portable zip
+npm run build:win     # Windows：NSIS 安装包 + portable zip
 npm run build:mac     # macOS：打 dmg（交叉编译可加 -- --target …）
 npm run build:linux   # Linux：打 deb
 ```
@@ -78,22 +78,23 @@ npm run build:linux   # Linux：打 deb
 | 命令 | 作用 |
 |---|---|
 | `build` | 编译前端 + Rust，`--no-bundle`，**跨平台可用** |
-| `build:win` | 仅 Windows：`build` 后再把 `supermanga.exe`（+ pdfium）打进 `SuperManGa-*-windows-x64.zip` |
+| `build:win` | 仅 Windows：`tauri build --bundles nsis`，再打 portable zip，并把安装包改名为 `SuperManGa-*-windows-x64-setup.exe` |
 | `build:mac` | 仅 macOS：`tauri build --bundles dmg` |
 | `build:linux` | 仅 Linux：`tauri build --bundles deb` |
 
 Windows 产物：
 
 ```
+src-tauri/target/release/bundle/nsis/SuperManGa-*-windows-x64-setup.exe
 src-tauri/target/release/bundle/portable/SuperManGa-*-windows-x64.zip
 └── SuperManGa-*-windows-x64
     ├── SuperManGa.exe
     └── pdfium.dll
 ```
 
-**Windows：** 首次运行在 exe 同级创建 `SuperManGaData/`（不可写则回退系统应用数据目录）。
+**Windows 便携版：** 首次运行在 exe 同级创建 `SuperManGaData/`（不可写则回退系统应用数据目录）。
 
-**macOS / Linux：** 默认写在系统应用数据目录下的 `SuperManGaData/`（不写在 `.app` 内，避免升级时丢数据）。
+**Windows 安装版 / macOS / Linux：** 默认写在系统应用数据目录下的 `SuperManGaData/`（不写在安装目录或 `.app` 内，避免升级时丢数据）。安装版以 exe 同级是否存在 `uninstall.exe` 识别。
 
 ### 2.4 GitHub Actions 发版
 
@@ -112,7 +113,7 @@ src-tauri/target/release/bundle/portable/SuperManGa-*-windows-x64.zip
 
 | 平台 | 产物 | 最低系统版本 |
 |---|---|---|
-| Windows x64 | `SuperManGa-*-windows-x64.zip`（便携版） | Windows 10+ |
+| Windows x64 | `SuperManGa-*-windows-x64-setup.exe`（安装包）、`SuperManGa-*-windows-x64.zip`（便携版） | Windows 10+ |
 | macOS arm64 | `SuperManGa-*-macos-arm64.dmg` | macOS 11+ |
 | macOS x64 | `SuperManGa-*-macos-x64.dmg` | macOS 10.15+ |
 | Linux arm64 | `SuperManGa-*-linux-arm64.deb` | Ubuntu 22.04+ / Debian 12+ |
@@ -220,6 +221,7 @@ SuperManGaData.zip
 zip 里已经带 `SuperManGaData/` 这一层，解压到数据目录的上一级：
 
 - Windows 便携版：exe 同级
+- Windows 安装版：`%APPDATA%\dev.ssnangua.supermanga\`
 - macOS：`~/Library/Application Support/dev.ssnangua.supermanga/`
 - Linux：`~/.local/share/dev.ssnangua.supermanga/`
 
@@ -246,6 +248,7 @@ SuperManGa/
 ├── scripts/
 │   ├── fetch-pdfium.mjs
 │   ├── pack-portable.mjs
+│   ├── pack-installer.mjs
 │   ├── bundle-data.mjs
 │   └── check-i18n.mjs
 ├── tools/                    # 离线工具（不打进安装包）
@@ -255,7 +258,14 @@ SuperManGa/
 │   ├── main.ts               # 主窗口入口
 │   ├── log-main.ts / LogApp.vue
 │   ├── App.vue
-│   ├── reader.ts             # 阅读状态、打开漫画、设置、快捷键等核心逻辑
+│   ├── reader.ts             # 对外入口；打开漫画、阅读会话、OCR、快捷键
+│   ├── reader/               # 设置、历史、界面状态、阅读视图与会话状态
+│   │   ├── types.ts / fits.ts / paths.ts / env.ts / runtime.ts
+│   │   ├── settings.ts       # 设置 reactive、持久化、快捷键、主题
+│   │   ├── history.ts
+│   │   ├── ui.ts             # 对话框、侧栏与全屏浮层状态
+│   │   ├── view.ts           # 单本漫画阅读视图
+│   │   └── state.ts          # 当前漫画、页码、拆页等会话状态
 │   ├── i18n.ts               # 五语言文案
 │   ├── components/           # UI（阅读视图、书籍目录视图、设置、OCR/神经资源对话框；共享 App* 控件、页缩略图格子 AppPageThumbGrid 等）
 │   ├── composables/
@@ -269,10 +279,12 @@ SuperManGa/
 │       └── updateCheck.ts
 └── src-tauri/
     ├── tauri.conf.json       # productName: SuperManGa
+    ├── tauri.windows.conf.json / tauri.macos.conf.json / tauri.linux.conf.json
     ├── Cargo.toml            # package name: supermanga
     ├── capabilities/
     ├── icons/
-    ├── resources/pdfium/     # fetch 产物（gitignore 常见）
+    ├── windows/hooks.nsh     # NSIS：清理旧版 resources/pdfium 布局
+    ├── resources/pdfium/     # fetch 产物（gitignore 常见；打包只取库文件）
     └── src/
         ├── main.rs / lib.rs  # 入口：协议注册、invoke、setup
         ├── commands.rs       # open_path、书签、list_book_dir、系统信息等
@@ -289,7 +301,7 @@ SuperManGa/
         ├── macos_dock_menu.rs # macOS Dock 右键「打开新窗口」
         ├── windows_jumplist.rs # Windows 任务栏 Jump List「打开新窗口」
         ├── linux/supermanga.desktop # deb Desktop Action「打开新窗口」
-        ├── update.rs         # GitHub Releases 更新检查
+        ├── update.rs         # GitHub Releases 检查；Windows 安装版可应用内下载/安装
         ├── association.rs    # 文件关联 / 右键菜单（Windows）
         ├── webview2_check.rs # WebView2 检测（Windows only）
         ├── window_state.rs   # 窗口几何恢复；Windows HWND 图标
@@ -307,8 +319,9 @@ SuperManGa/
 
 | 脚本 | 作用 |
 |---|---|
-| [`scripts/fetch-pdfium.mjs`](../scripts/fetch-pdfium.mjs) | 按本机或 `PDFIUM_TARGET` / `TAURI_ENV_TARGET_TRIPLE` 下载 pdfium 到 `src-tauri/resources/pdfium/` |
-| [`scripts/pack-portable.mjs`](../scripts/pack-portable.mjs) | 将 `target/release/supermanga.exe` 打成 Windows portable zip，并附带 pdfium |
+| [`scripts/fetch-pdfium.mjs`](../scripts/fetch-pdfium.mjs) | 按本机或 `PDFIUM_TARGET` / `TAURI_ENV_TARGET_TRIPLE` 下载 pdfium 到 `src-tauri/resources/pdfium/`；打包时只把库文件放到资源根目录 |
+| [`scripts/pack-portable.mjs`](../scripts/pack-portable.mjs) | 将 `target/release/SuperManGa.exe` 打成 Windows portable zip，并附带 pdfium |
+| [`scripts/pack-installer.mjs`](../scripts/pack-installer.mjs) | 将 NSIS 安装包改名为 `SuperManGa-*-windows-x64-setup.exe` |
 | [`scripts/bundle-data.mjs`](../scripts/bundle-data.mjs) | 全部运行时 + 模型 → `tools/pack-data/data/SuperManGaData.zip`（优先本地 pack-data，缺的回退 Release tag `data`） |
 | [`scripts/check-i18n.mjs`](../scripts/check-i18n.mjs) | 检查 `src/i18n.ts` 各语言键一致，并扫描源码中未声明的 `$t` / `t(` 键 |
 | [`scripts/sync-version.mjs`](../scripts/sync-version.mjs) | 把 `package.json` 的 version 同步到 Cargo.toml、Cargo.lock、tauri.conf、README；`npm version` 会自动跑 |
@@ -434,7 +447,7 @@ flowchart TD
 | 项 | 说明 |
 |---|---|
 | 入口 | 工具栏按钮 / 快捷键 `D`（`shortcut` id：`bookDir`）；与缩略图互斥 |
-| 状态 | `reader.ts`：`bookDirOpen`、`bookDirPath`、`bookDirHasCurrent`、`bookDirLocateRequest`、`bookDirCoverPickActive`、`bookDirCoverPickOpening` |
+| 状态 | `reader/ui.ts`：`bookDirOpen`、`bookDirPath`；`reader.ts`：`bookDirHasCurrent`、`bookDirLocateRequest`、`bookDirCoverPickActive`、`bookDirCoverPickOpening` |
 | 前端 | [`BookDirView.vue`](../src/components/BookDirView.vue)、[`lib/bookDir.ts`](../src/lib/bookDir.ts)、页列表 [`AppPageThumbGrid.vue`](../src/components/AppPageThumbGrid.vue) |
 | 后端 | [`book_dir.rs`](../src-tauri/src/book_dir.rs)：`list_book_dir`、`peek_book_cover`、`list_book_cover_pages`、`book_cover_pick_needs_extract`、`begin_book_cover_pick`、`peek_book_cover_page`、`set_book_cover_page`、`end_book_cover_pick`、`file_type_icon` |
 | 协议 | `cover`（封面 WebP / 原图 peek、选封面原图、扩展名类型图标）；键形如 `covers/…`、`covers/pick/{index}`、`type-icons/…` |
@@ -574,8 +587,8 @@ flowchart LR
 ### F) 设置与 SuperManGaData 布局
 
 **发布版默认根目录：**  
-- Windows：`<exe 目录>/SuperManGaData`（若不可写则回退 OS app data）  
-- macOS / Linux：`<OS app data>/SuperManGaData`  
+- Windows 便携版：`<exe 目录>/SuperManGaData`（若不可写则回退 OS app data）  
+- Windows 安装版 / macOS / Linux：`<OS app data>/SuperManGaData`  
 
 **调试时** 一律 `<OS app data>/SuperManGaData`。  
 自定义路径记录在系统 app data 下的 `data-root.json`（定位器始终在固定 OS 目录）。运行时 IPC 与定位器同级（`ipc/`），不放在可迁移的数据根下。
@@ -599,13 +612,13 @@ SuperManGaData/
 └── convert-tmp/         # 批量转换临时目录
 ```
 
-`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader.ts` 运行时合并为一个 reactive。磁盘上：`theme` / `locale` / `passwordBook` 在最外层；`app` 为更新、代理、翻译服务、系统集成等全局项；`reader` 为阅读行为与阅读界面；`convert` 为转换选项；`readerWindow` / `convertWindow` / `logWindow` 为各窗口几何。写入方先落盘 `reader.json`；其他进程在系统文件监视报告该文件（或 `data-root.json`）变化后重载共享项。`reader.translation` 保存翻译服务、目标语言和文字叠层样式（全局共用），以及 OCR 引擎 / 检测器 / 源语言的默认值（已进入历史的漫画以该条 `view` 为准）；`app.translation` 为密钥与各服务配置等。`ReaderPrefs` 含阅读画布 `backgroundColor`，并以 `themeBackgroundColors.{dark,light}` 分别记住亮 / 暗主题下的自定义背景（切主题时保存 / 恢复，避免被默认黑白冲掉）。设置 → 常规可启用共用「密码本」（顶层 `passwordBook`，阅读侧开关 `reader.passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
+`app_cache.rs` 提供 `get_cache_dir`、`set_cache_dir`、`migrate_cache_dir` 等。设置 UI 在 `SettingsDialog` 等组件；`reader/settings.ts` 运行时合并为一个 reactive。磁盘上：`theme` / `locale` / `passwordBook` 在最外层；`app` 为更新、代理、翻译服务、系统集成等全局项；`reader` 为阅读行为与阅读界面；`convert` 为转换选项；`readerWindow` / `convertWindow` / `logWindow` 为各窗口几何。`reader.json` 和 `history.json` 的读写都在后端完成。启动时只读取已有文件；文件不存在时用内存默认值，不生成空文件。写入时后端加锁、读取当前文件、合并本次要保存的键并原子写回；`app` 和 `reader` 只合并本次字段。文件不存在时，用这次补丁创建对应文件。其他进程在系统文件监视报告该文件（或 `data-root.json`）变化后重载共享项。`reader.translation` 保存翻译服务、目标语言和文字叠层样式（全局共用），以及 OCR 引擎 / 检测器 / 源语言的默认值（已进入历史的漫画以该条 `view` 为准）；`app.translation` 为密钥与各服务配置等。`ReaderPrefs` 以 `themeBackgroundColors.{dark,light}` 分别保存亮 / 暗主题下的阅读画布背景；运行时 `backgroundColor` 取当前主题对应的那一格。启动时 Rust 把 `theme`、`locale` 与 `themeBackgroundColors` 注入 `window.__SUPERMANGA_BOOT__`。首屏按当前主题取画布色；有保存的 `locale` 时界面直接使用该语言，没有时用系统语言。设置 → 常规可启用共用「密码本」（顶层 `passwordBook`，阅读侧开关 `reader.passwordBookEnabled`，默认开）：打开加密文件时先按列表试密码；`PasswordBookDialog` 可增删条目，清空前有确认。设置里可分别清除封面缓存与类型图标缓存（与漫画缓存等独立）。
 
 共享前端控件（`AppButton` / `AppInput` / `AppSelect` / `AppSuggestInput` / `AppIcon` 等）走 Element 风格 API：`AppButton` 支持 `type` / `plain` / `text` / `link`、`typeOnHover`（默认色，悬停再套 type）、`underline`；危险清空类操作常用 `plain` + `type="warning"` + `typeOnHover`。`AppIcon` 用 CSS 变量 `--icon-size` 定尺寸（父级可覆盖；`size` prop 仅在显式传入时写入变量），raw SVG 经 `normalizeSvg` 去 xml/宽高。按钮焦点环仅 `:focus-visible`（键盘），鼠标点击不留强调边框。
 
 ---
 
-### G) 更新检查（仅主实例）
+### G) 更新检查与 Windows 自更新
 
 ```mermaid
 sequenceDiagram
@@ -623,13 +636,18 @@ sequenceDiagram
   else 主实例且开启 checkUpdateOnStartup
     UI->>API: check_app_update(network)
     API->>GH: GET …/repos/ssnangua/SuperManGa/releases/latest
-    GH-->>API: tag_name / html_url
+    GH-->>API: tag_name / html_url / assets
     API-->>UI: UpdateCheckResult
     opt 有新版本
-      UI->>UI: UpdateAvailableDialog（仅通知，不应用内安装）
+      UI->>UI: UpdateAvailableDialog
     end
   end
 ```
+
+流程对齐 ColorTxt：
+
+- **Windows 安装版**（exe 同级有 `uninstall.exe`）：提示是否下载 → 应用内下载 setup（进度）→ 提示退出并安装。安装器用 `/P /UPDATE /R`；若用户点「稍后」，退出应用时仍会安装（不自动重启）。
+- **Windows 便携版 / macOS / Linux**：只通知，并打开 GitHub 下载页。便携版会说明不支持应用内更新。
 
 手动「检查更新」不强制主实例门闩；启动静默检查与「自动打开上次漫画」共用主实例门闩。
 
@@ -655,25 +673,25 @@ sequenceDiagram
 | 阅读核心（打开 / 翻页 / 章节 / 书签） | ✓ | ✓ | ✓ | |
 | `comic` / `neural` / `cover` 协议 | ✓ | ✓ | ✓ | **Origin 不同**：Win/Android 为 `http://*.localhost`；其他为 `scheme://localhost` |
 | 书籍目录类型图标 | ✓ | 尽力 | 尽力 | Win 壳图标完整；其它平台可能回退 |
-| pdfium | ✓ | ✓ | ✓ | `fetch-pdfium` / CI 按目标 triple 拉取 |
+| pdfium | ✓ | ✓ | ✓ | `fetch-pdfium` / CI 按目标 triple 拉取；包内只有库文件（Win 在 exe 同级，macOS 在 `Contents/Resources/`，Linux 在 `/usr/lib/SuperManGa/`） |
 | 系统字体列表 | ✓ | ✓ | ✓ | |
 | 多数 OCR（manga-ocr、Paddle、MIT-48、EasyOCR） | ✓ | ✓ | ✓ | 需 ORT + 资源包 |
 | ORT / 神经超分 | ✓ | ✓ | ✓ | CUDA 等视平台与资源 |
-| **WebView2 启动检测** | ✓ | — | — | 便携版无安装器引导；缺失则退出 |
+| **WebView2 启动检测** | ✓ | — | — | 便携版无安装器引导；缺失则退出。安装包可引导安装 WebView2 |
 | **文件关联 / 右键菜单** | ✓ | — | — | 设置内注册；`association.rs` |
 | **Windows Media OCR** | ✓ | — | — | `ocr/win_ocr.rs` |
 | 主实例互斥 | ✓ | ✓ | ✓ | Win 互斥 / Unix flock；仅主实例自动恢复上次漫画 |
 | **启动器再开新实例** | ✓ | ✗* | ✓† | Win 开始菜单 / Linux 应用菜单常再启进程；\*macOS 启动台与 Dock 左键同走 `'rapp'` 聚焦；†任务栏仍多聚焦 |
 | 任务栏/Dock「打开新窗口」 | ✓ | ✓ | ✓ | Win Jump List / macOS Dock 菜单 / Linux `.desktop` Actions → 再启进程 |
 | **HWND 原生窗口图标** | ✓ | — | — | `window_state::apply_native_window_icons` |
-| **portable zip 脚本** | ✓ | — | — | `pack-portable.mjs`；mac/Linux 用 dmg / deb |
+| **Windows 安装包 / portable zip** | ✓ | — | — | NSIS `*-setup.exe` + `pack-portable.mjs`；安装版可应用内自更新 |
 | keyring 密钥 | ✓ | ✓ | ✓ | `keyring` 启用各平台原生后端；失败或超出系统凭据长度则 **文件加密回退**（便携可复制） |
 
 ---
 
 ## 6. 国际化（i18n）
 
-界面语言：`zh-CN`、`zh-TW`、`en`、`ja`、`ko`（定义于 [`src/i18n.ts`](../src/i18n.ts)）。系统语言标签会映射到上述集合，无法匹配时回退 `en`。
+界面语言：`zh-CN`、`zh-TW`、`en`、`ja`、`ko`（定义于 [`src/i18n.ts`](../src/i18n.ts)）。系统语言标签会映射到上述集合，无法匹配时回退 `en`。启动时若 `reader.json` 已有 `locale`，Rust 会把它注入 `__SUPERMANGA_BOOT__`，界面在首次绘制前就使用该语言。
 
 修改文案后请运行：
 

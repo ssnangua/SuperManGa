@@ -4,8 +4,6 @@ import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { load, type Store } from "@tauri-apps/plugin-store";
-
 import AppButton from "./components/AppButton.vue";
 import AppInput from "./components/AppInput.vue";
 import AppModal from "./components/AppModal.vue";
@@ -13,15 +11,15 @@ import AppIcon from "./components/AppIcon.vue";
 import PasswordBookDialog from "./components/PasswordBookDialog.vue";
 import AppPasswordInput from "./components/AppPasswordInput.vue";
 import AppSwitch from "./components/AppSwitch.vue";
-import { getReaderStorePath } from "./lib/cacheDir";
 import { listenReaderStoreChanged } from "./lib/readerStoreWatch";
 import {
   normalizePasswordBook,
   prependPassword,
-  readPasswordBookFromStore,
+  readPasswordBookFromDiskList,
 } from "./lib/passwordBook";
 import {
   patchReaderStoreKey,
+  readReaderStore,
   STORE_KEY_CONVERT_WINDOW,
   STORE_KEY_PASSWORD_BOOK,
   STORE_KEY_THEME,
@@ -118,7 +116,6 @@ let unlistenUi: UnlistenFn | null = null;
 let unlistenDrop: UnlistenFn | null = null;
 let queueRunning = false;
 let listBodyObserver: ResizeObserver | null = null;
-let prefsStore: Store | null = null;
 /** True only after a real user edit of convert prefs — never from hydrate. */
 let convertPrefsDirty = false;
 let prefsSaveTimer = 0;
@@ -332,18 +329,8 @@ async function saveConvertPrefs() {
   if (!convertPrefsDirty) return;
   try {
     // Only the `convert` key — never rewrite theme/locale/settings owned by the reader.
-    await invoke("patch_reader_store_key", {
-      key: CONVERT_PREFS_KEY,
-      value: convertPrefsPayload(),
-    });
+    await patchReaderStoreKey(CONVERT_PREFS_KEY, convertPrefsPayload());
     convertPrefsDirty = false;
-    if (prefsStore) {
-      try {
-        await prefsStore.reload({ ignoreDefaults: true });
-      } catch {
-        // ignore
-      }
-    }
   } catch {
     // ignore
   }
@@ -370,30 +357,30 @@ function bindConvertPrefsUserWatch() {
 
 async function hydrateUi() {
   try {
-    const storePath = await getReaderStorePath();
-    const store = await load(storePath, { autoSave: false, defaults: {} });
-    prefsStore = store;
-    const savedTheme = await store.get(STORE_KEY_THEME);
-    if (savedTheme === "light" || savedTheme === "dark") {
-      applyTheme(savedTheme);
-    }
-    const savedLocale = await store.get("locale");
-    if (typeof savedLocale === "string" && isLocale(savedLocale)) {
-      locale.value = savedLocale;
-    }
-    const prefs = readConvertPrefs(await store.get(CONVERT_PREFS_KEY));
-    if (prefs) {
-      if (typeof prefs.pdfRasterize === "boolean") pdfRasterize.value = prefs.pdfRasterize;
-      if (typeof prefs.deleteSource === "boolean") deleteSource.value = prefs.deleteSource;
-      if (typeof prefs.encryptEnabled === "boolean") encryptEnabled.value = prefs.encryptEnabled;
-      if (typeof prefs.encryptPassword === "string") encryptPassword.value = prefs.encryptPassword;
-      if (typeof prefs.passwordBookEnabled === "boolean") {
-        passwordBookEnabled.value = prefs.passwordBookEnabled;
+    const root = await readReaderStore();
+    if (root) {
+      const savedTheme = root[STORE_KEY_THEME];
+      if (savedTheme === "light" || savedTheme === "dark") {
+        applyTheme(savedTheme);
       }
-      if (typeof prefs.alwaysOnTop === "boolean") {
-        alwaysOnTop.value = prefs.alwaysOnTop;
+      const savedLocale = root.locale;
+      if (typeof savedLocale === "string" && isLocale(savedLocale)) {
+        locale.value = savedLocale;
       }
-      await nextTick();
+      const prefs = readConvertPrefs(root[CONVERT_PREFS_KEY]);
+      if (prefs) {
+        if (typeof prefs.pdfRasterize === "boolean") pdfRasterize.value = prefs.pdfRasterize;
+        if (typeof prefs.deleteSource === "boolean") deleteSource.value = prefs.deleteSource;
+        if (typeof prefs.encryptEnabled === "boolean") encryptEnabled.value = prefs.encryptEnabled;
+        if (typeof prefs.encryptPassword === "string") encryptPassword.value = prefs.encryptPassword;
+        if (typeof prefs.passwordBookEnabled === "boolean") {
+          passwordBookEnabled.value = prefs.passwordBookEnabled;
+        }
+        if (typeof prefs.alwaysOnTop === "boolean") {
+          alwaysOnTop.value = prefs.alwaysOnTop;
+        }
+        await nextTick();
+      }
     }
     convertPrefsDirty = false;
     await applyAlwaysOnTop(alwaysOnTop.value);
@@ -403,20 +390,17 @@ async function hydrateUi() {
 }
 
 async function loadPasswordBookForDialog() {
-  if (!prefsStore) return [];
-  return readPasswordBookFromStore(prefsStore);
+  return readPasswordBookFromDiskList();
 }
 
 async function savePasswordBookForDialog(book: string[]) {
-  if (!prefsStore) return;
-  await patchReaderStoreKey(prefsStore, STORE_KEY_PASSWORD_BOOK, normalizePasswordBook(book));
+  await patchReaderStoreKey(STORE_KEY_PASSWORD_BOOK, normalizePasswordBook(book));
 }
 
 async function persistPasswordBookEntry(password: string) {
-  if (!prefsStore || password === "") return;
-  const current = await readPasswordBookFromStore(prefsStore);
+  if (password === "") return;
+  const current = await readPasswordBookFromDiskList();
   await patchReaderStoreKey(
-    prefsStore,
     STORE_KEY_PASSWORD_BOOK,
     prependPassword(current, password),
   );
@@ -639,9 +623,7 @@ async function convertOne(item: QueueItem): Promise<void> {
         ) {
           triedPasswordBook = true;
           try {
-            const book = prefsStore
-              ? await readPasswordBookFromStore(prefsStore)
-              : normalizePasswordBook([]);
+            const book = await readPasswordBookFromDiskList();
             if (book.length) {
               const outcome = await tryPasswordBookForItem(item, book);
               if (outcome.status === "hit") {
@@ -709,13 +691,11 @@ async function pumpQueue() {
 
 onMounted(async () => {
   await hydrateUi();
-  if (prefsStore) {
-    await initWindowState(prefsStore, {
-      key: STORE_KEY_CONVERT_WINDOW,
-      minWidth: 480,
-      minHeight: 320,
-    });
-  }
+  await initWindowState({
+    key: STORE_KEY_CONVERT_WINDOW,
+    minWidth: 480,
+    minHeight: 320,
+  });
   // Watch only after restore — open/close with no edits must not touch disk.
   bindConvertPrefsUserWatch();
   watch(alwaysOnTop, (on) => {
@@ -726,17 +706,17 @@ onMounted(async () => {
     applyProgress(event.payload);
     scrollActiveIntoView();
   });
-  // Config sync: reader.json changed → reload store cache, then apply theme/locale.
+  // Config sync: reader.json changed → apply theme/locale.
   unlistenUi = await listenReaderStoreChanged(() => {
     void (async () => {
-      if (!prefsStore) return;
       try {
-        await prefsStore.reload({ ignoreDefaults: true });
-        const savedTheme = await prefsStore.get(STORE_KEY_THEME);
+        const root = await readReaderStore();
+        if (!root) return;
+        const savedTheme = root[STORE_KEY_THEME];
         if (savedTheme === "light" || savedTheme === "dark") {
           applyTheme(savedTheme);
         }
-        const savedLocale = await prefsStore.get("locale");
+        const savedLocale = root.locale;
         if (typeof savedLocale === "string" && isLocale(savedLocale)) {
           locale.value = savedLocale;
         }
@@ -764,14 +744,6 @@ onMounted(async () => {
   void win.onCloseRequested(async (event) => {
     if (closeFlushed) return;
     window.clearTimeout(prefsSaveTimer);
-    // Reload before exit so plugin-store Exit save cannot write a stale theme cache.
-    if (prefsStore) {
-      try {
-        await prefsStore.reload({ ignoreDefaults: true });
-      } catch {
-        // ignore
-      }
-    }
     if (!convertPrefsDirty) {
       closeFlushed = true;
       return;

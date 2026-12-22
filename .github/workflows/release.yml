@@ -133,7 +133,7 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build Windows portable
+      - name: Build Windows portable and installer
         if: matrix.build_win
         # beforeBuildCommand runs scripts/fetch-pdfium.mjs (honors TAURI_ENV_TARGET_TRIPLE).
         run: npm run build:win
@@ -181,6 +181,7 @@ jobs:
           name: release-${{ matrix.name }}
           path: |
             src-tauri/target/**/release/bundle/portable/*.zip
+            src-tauri/target/**/release/bundle/nsis/*-setup.exe
             src-tauri/target/**/release/bundle/dmg/*.dmg
             src-tauri/target/**/release/bundle/deb/*.deb
           if-no-files-found: error
@@ -204,7 +205,7 @@ jobs:
         run: |
           mkdir -p release
           find artifacts -type f \( \
-            -name '*.zip' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
+            -name '*.zip' -o -name '*-setup.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
           \) -exec cp -t release/ {} +
           echo "Release files:"
           ls -lah release

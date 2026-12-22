@@ -61,17 +61,30 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_store::Builder::default().build())
         .manage(AppState::new())
         // Heal document theme from reader.json after HTML parses, then show.
         .on_page_load(|webview, payload| {
-            if webview.label() != "main" {
+            let label = webview.label();
+            if matches!(payload.event(), PageLoadEvent::Started) {
+                if label == "main" || label == "convert" || label.starts_with("log-") {
+                    if let Some(window) = webview.app_handle().get_webview_window(label) {
+                        window_state::inject_ui_boot(webview.app_handle(), &window);
+                    }
+                }
                 return;
             }
             if !matches!(payload.event(), PageLoadEvent::Finished) {
                 return;
             }
-            window_state::reveal_main_window(webview.app_handle());
+            if label == "main" {
+                window_state::reveal_main_window(webview.app_handle());
+                return;
+            }
+            if label == "convert" || label.starts_with("log-") {
+                if let Some(window) = webview.app_handle().get_webview_window(label) {
+                    window_state::inject_ui_boot(webview.app_handle(), &window);
+                }
+            }
         })
         .register_asynchronous_uri_scheme_protocol("comic", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -135,7 +148,13 @@ pub fn run() {
             app_cache::get_default_data_dir,
             app_cache::get_reader_store_path,
             app_cache::get_history_store_path,
+            app_cache::reader_store_exists,
+            app_cache::history_store_exists,
+            app_cache::read_reader_store,
+            app_cache::patch_reader_store,
             app_cache::patch_reader_store_key,
+            app_cache::read_history_store,
+            app_cache::write_history_store,
             app_cache::lock_reader_json,
             app_cache::unlock_reader_json,
             app_cache::set_cache_dir,
@@ -189,6 +208,10 @@ pub fn run() {
             commands::copy_image_to_clipboard,
             commands::relaunch_app,
             update::check_app_update,
+            update::app_update_kind,
+            update::download_app_update,
+            update::install_app_update,
+            update::pending_app_update,
             neural_sr::models::list_image_assets,
             neural_sr::models::install_image_asset,
             neural_sr::models::remove_image_asset,
@@ -256,6 +279,11 @@ pub fn run() {
                     if tool_process::current_tool().is_none() {
                         macos_dock_menu::install();
                     }
+                }
+                if matches!(&event, tauri::RunEvent::Exit)
+                    && tool_process::current_tool().is_none()
+                {
+                    update::install_pending_on_quit();
                 }
             },
         );

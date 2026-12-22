@@ -7,7 +7,7 @@ export type UiThemeName = "dark" | "light";
 
 export type SuperManGaBoot = {
   theme: UiThemeName;
-  backgroundColor: string;
+  locale?: string;
   themeBackgroundColors: { dark: string; light: string };
 };
 
@@ -22,7 +22,6 @@ export function readUiBoot(): SuperManGaBoot | null {
   try {
     const boot = window.__SUPERMANGA_BOOT__;
     if (!boot || (boot.theme !== "light" && boot.theme !== "dark")) return null;
-    if (typeof boot.backgroundColor !== "string") return null;
     const bag = boot.themeBackgroundColors;
     if (!bag || typeof bag.dark !== "string" || typeof bag.light !== "string") return null;
     return boot;

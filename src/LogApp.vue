@@ -3,10 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { load, type Store } from "@tauri-apps/plugin-store";
-import { getReaderStorePath } from "./lib/cacheDir";
 import { listenReaderStoreChanged } from "./lib/readerStoreWatch";
-import { STORE_KEY_LOG_WINDOW, STORE_KEY_THEME } from "./lib/settingsStore";
+import { readReaderStore, STORE_KEY_LOG_WINDOW, STORE_KEY_THEME } from "./lib/settingsStore";
 import { initWindowState } from "./lib/windowState";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -83,7 +81,6 @@ let resizeObserver: ResizeObserver | null = null;
 let progressOpen = false;
 let follow = true;
 let uiTheme: TermTheme = "dark";
-let prefsStore: Store | null = null;
 
 function applyXtermTheme(theme: TermTheme) {
   if (!term) return;
@@ -198,14 +195,16 @@ async function applyLocale(next: string) {
 }
 
 async function applyStoreUi() {
-  if (!prefsStore) return;
   let theme: "dark" | "light" = "dark";
   try {
-    await prefsStore.reload({ ignoreDefaults: true });
-    const savedLocale = await prefsStore.get<string>("locale");
-    if (isLocale(savedLocale)) await applyLocale(savedLocale);
-    const savedTheme = await prefsStore.get<string>(STORE_KEY_THEME);
-    if (savedTheme === "light") theme = "light";
+    const root = await readReaderStore();
+    if (!root) {
+      await applyTheme(theme);
+      return;
+    }
+    const savedLocale = root.locale;
+    if (typeof savedLocale === "string" && isLocale(savedLocale)) await applyLocale(savedLocale);
+    if (root[STORE_KEY_THEME] === "light") theme = "light";
   } catch {
     // Keep current chrome if reload fails.
   }
@@ -214,8 +213,6 @@ async function applyStoreUi() {
 
 async function hydrateFromStore() {
   try {
-    const storePath = await getReaderStorePath();
-    prefsStore = await load(storePath, { autoSave: false, defaults: {} });
     await applyStoreUi();
   } catch {
     await applyTheme("dark");
@@ -229,13 +226,11 @@ async function hydrateFromStore() {
 
 onMounted(async () => {
   await hydrateFromStore();
-  if (prefsStore) {
-    await initWindowState(prefsStore, {
-      key: STORE_KEY_LOG_WINDOW,
-      minWidth: 480,
-      minHeight: 280,
-    });
-  }
+  await initWindowState({
+    key: STORE_KEY_LOG_WINDOW,
+    minWidth: 480,
+    minHeight: 280,
+  });
   await nextTick();
   if (!host.value) return;
 

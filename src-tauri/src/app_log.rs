@@ -313,6 +313,7 @@ pub async fn open_log_window(
         .focused(true)
         .visible(false)
         .theme(Some(native_theme))
+        .initialization_script(crate::window_state::ui_boot_script(&app))
         .build()
         .map_err(|err| err.to_string())?;
     crate::window_state::restore_named_window(&app, &window, "logWindow", 480.0, 280.0);

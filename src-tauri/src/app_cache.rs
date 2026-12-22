@@ -1,13 +1,14 @@
 //! Unified application data root (settings + caches).
 //!
 //! Default (release):
-//! - **Windows:** `<exe_dir>/SuperManGaData` when writable (portable); else OS app data.
-//! - **macOS / Linux:** `<os_app_data_dir>/SuperManGaData` (survives .app / package upgrades).
+//! - **Windows portable:** `<exe_dir>/SuperManGaData` when writable; else OS app data.
+//! - **Windows installed / macOS / Linux:** `<os_app_data_dir>/SuperManGaData`
+//!   (survives installer / .app / package upgrades).
 //! Debug builds always use OS app data.
 //!
 //! Layout under the root:
 //! - `reader.json`    theme / locale / passwordBook / app / reader / convert / *Window
-//! - `history.json`   recent-open list (plugin-store; high churn)
+//! - `history.json`   recent-open list (high churn)
 //! - `comic-cache/`   archive extract / PDF render pages
 //! - `cover-cache/`   book directory cover peeks
 //! - `type-icon-cache/` shell filetype / folder icons for book directory names
@@ -134,22 +135,24 @@ pub fn default_root(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(dir);
     }
 
-    // Portable layout only on Windows. macOS .app / Linux packages replace the
-    // install tree on upgrade — keep data outside the bundle.
+    // Portable layout only on Windows. NSIS installs and macOS .app / Linux
+    // packages replace the install tree on upgrade — keep data outside it.
     #[cfg(target_os = "windows")]
     {
-        if let Some(parent) = exe_parent_dir() {
-            let candidate = parent.join(DATA_DIR_NAME);
-            if dir_is_writable(&candidate) {
-                return Ok(candidate);
+        if !crate::update::is_windows_installed() {
+            if let Some(parent) = exe_parent_dir() {
+                let candidate = parent.join(DATA_DIR_NAME);
+                if dir_is_writable(&candidate) {
+                    return Ok(candidate);
+                }
+                crate::app_log::warn(
+                    "data",
+                    format!(
+                        "exe-adjacent data dir not writable, falling back to OS app data: {}",
+                        candidate.display()
+                    ),
+                );
             }
-            crate::app_log::warn(
-                "data",
-                format!(
-                    "exe-adjacent data dir not writable, falling back to OS app data: {}",
-                    candidate.display()
-                ),
-            );
         }
     }
 
@@ -180,6 +183,18 @@ pub fn reader_store_path(app: &AppHandle) -> Result<PathBuf, String> {
 /// Absolute path to `history.json` inside the data root.
 pub fn history_store_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(resolve_root(app)?.join(HISTORY_STORE_FILE))
+}
+
+/// Whether `reader.json` already exists. Startup reads must not create it.
+#[tauri::command]
+pub fn reader_store_exists(app: AppHandle) -> Result<bool, String> {
+    Ok(reader_store_path(&app)?.is_file())
+}
+
+/// Whether `history.json` already exists. Startup reads must not create it.
+#[tauri::command]
+pub fn history_store_exists(app: AppHandle) -> Result<bool, String> {
+    Ok(history_store_path(&app)?.is_file())
 }
 
 /// `{dataRoot}/{name}`, creating the directory.
@@ -482,7 +497,7 @@ pub fn get_reader_store_path(app: AppHandle) -> Result<String, String> {
     Ok(reader_store_path(&app)?.to_string_lossy().into_owned())
 }
 
-fn read_reader_json_object(path: &Path) -> Result<Map<String, JsonValue>, String> {
+fn read_json_object(path: &Path, label: &str) -> Result<Map<String, JsonValue>, String> {
     if !path.is_file() {
         return Ok(Map::new());
     }
@@ -493,8 +508,19 @@ fn read_reader_json_object(path: &Path) -> Result<Map<String, JsonValue>, String
     let value: JsonValue = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
     match value {
         JsonValue::Object(map) => Ok(map),
-        _ => Err("reader.json root must be an object".into()),
+        _ => Err(format!("{label} root must be an object")),
     }
+}
+
+fn read_reader_json_object(path: &Path) -> Result<Map<String, JsonValue>, String> {
+    read_json_object(path, "reader.json")
+}
+
+fn read_store_if_exists(path: &Path, label: &str) -> Result<Option<JsonValue>, String> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    Ok(Some(JsonValue::Object(read_json_object(path, label)?)))
 }
 
 fn atomic_write_reader_json(path: &Path, root: &Map<String, JsonValue>) -> Result<(), String> {
@@ -511,7 +537,7 @@ fn atomic_write_reader_json(path: &Path, root: &Map<String, JsonValue>) -> Resul
     fs::rename(&tmp, path).map_err(|err| err.to_string())
 }
 
-/// Cross-process mutex for every `reader.json` RMW (plugin-store save + Rust patches).
+/// Cross-process mutex for every `reader.json` RMW.
 fn with_reader_json_lock<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     #[cfg(windows)]
     {
@@ -682,8 +708,57 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Replace one top-level key in `reader.json` without rewriting peer keys from a stale cache.
-/// Tool processes (convert) must use this instead of plugin-store `save()`.
+fn apply_reader_store_patch(root: &mut Map<String, JsonValue>, patch: Map<String, JsonValue>) {
+    for (key, value) in patch {
+        if (key == "app" || key == "reader") && value.is_object() {
+            match root.get_mut(&key) {
+                Some(JsonValue::Object(existing)) => {
+                    if let JsonValue::Object(fields) = value {
+                        for (field, field_value) in fields {
+                            existing.insert(field, field_value);
+                        }
+                    }
+                    continue;
+                }
+                _ => {
+                    root.insert(key, value);
+                    continue;
+                }
+            }
+        }
+        root.insert(key, value);
+    }
+}
+
+fn patch_reader_store_map(app: &AppHandle, patch: Map<String, JsonValue>) -> Result<(), String> {
+    if patch.is_empty() {
+        return Ok(());
+    }
+    with_reader_json_lock(|| {
+        let path = reader_store_path(app)?;
+        let mut root = read_reader_json_object(&path)?;
+        apply_reader_store_patch(&mut root, patch);
+        atomic_write_reader_json(&path, &root)
+    })
+}
+
+/// Read `reader.json`. Missing file returns `null` and does not create it.
+#[tauri::command]
+pub fn read_reader_store(app: AppHandle) -> Result<Option<JsonValue>, String> {
+    read_store_if_exists(&reader_store_path(&app)?, "reader.json")
+}
+
+/// Merge top-level keys into `reader.json`. `app` / `reader` merge nested fields.
+/// Missing file is created from this patch.
+#[tauri::command]
+pub fn patch_reader_store(app: AppHandle, patch: JsonValue) -> Result<(), String> {
+    let JsonValue::Object(map) = patch else {
+        return Err("reader.json patch must be an object".into());
+    };
+    patch_reader_store_map(&app, map)
+}
+
+/// Replace one top-level key in `reader.json` without rewriting peer keys.
 #[tauri::command]
 pub fn patch_reader_store_key(
     app: AppHandle,
@@ -694,10 +769,36 @@ pub fn patch_reader_store_key(
     if key.is_empty() {
         return Err("store key is empty".into());
     }
-    with_reader_json_lock(|| {
-        let path = reader_store_path(&app)?;
-        let mut root = read_reader_json_object(&path)?;
-        root.insert(key.to_string(), value.clone());
+    let mut patch = Map::new();
+    patch.insert(key.to_string(), value);
+    patch_reader_store_map(&app, patch)
+}
+
+fn with_history_json_lock<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    static HOLD: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = HOLD
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| "history.json lock poisoned".to_string())?;
+    f()
+}
+
+/// Read `history.json`. Missing file returns `null` and does not create it.
+#[tauri::command]
+pub fn read_history_store(app: AppHandle) -> Result<Option<JsonValue>, String> {
+    with_history_json_lock(|| read_store_if_exists(&history_store_path(&app)?, "history.json"))
+}
+
+/// Replace `history.json` with `{ "entries": [...] }`, creating the file on this write.
+#[tauri::command]
+pub fn write_history_store(app: AppHandle, entries: JsonValue) -> Result<(), String> {
+    if !entries.is_array() {
+        return Err("history.json entries must be an array".into());
+    }
+    with_history_json_lock(|| {
+        let path = history_store_path(&app)?;
+        let mut root = Map::new();
+        root.insert("entries".into(), entries);
         atomic_write_reader_json(&path, &root)
     })
 }

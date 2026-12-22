@@ -1,12 +1,13 @@
 /** Persist window size / position. Restore happens in Rust before first show. */
 
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Store } from "@tauri-apps/plugin-store";
 import { syncDisplayScale } from "./displayScale";
-import { withReaderJsonLock } from "./readerJsonLock";
 import { withStoreWriteLock } from "./storeWriteLock";
-import { STORE_KEY_READER_WINDOW } from "./settingsStore";
+import {
+  patchReaderStoreKey,
+  readReaderStore,
+  STORE_KEY_READER_WINDOW,
+} from "./settingsStore";
 
 const SAVE_MS = 300;
 
@@ -24,7 +25,6 @@ export type WindowStateOptions = {
   minHeight?: number;
 };
 
-let storeRef: Store | null = null;
 let storeKey = STORE_KEY_READER_WINDOW;
 let minWidth = 720;
 let minHeight = 480;
@@ -77,7 +77,7 @@ function clampState(state: WindowState): WindowState {
 }
 
 export async function persistWindowState() {
-  if (!storeRef) return;
+  if (!inTauri()) return;
   await withStoreWriteLock(async () => {
     try {
       if (await getCurrentWindow().isMinimized()) return;
@@ -98,17 +98,8 @@ export async function persistWindowState() {
         height: base.height,
         maximized: current.maximized,
       });
-      // Write only this window's geometry key — never rewrite peer keys from a stale cache.
-      if (inTauri()) {
-        await invoke("patch_reader_store_key", { key: storeKey, value: payload });
-        await storeRef!.reload({ ignoreDefaults: true });
-        return;
-      }
-      await withReaderJsonLock(async () => {
-        await storeRef!.reload({ ignoreDefaults: true });
-        await storeRef!.set(storeKey, payload);
-        await storeRef!.save();
-      });
+      // Write only this window's geometry key — never rewrite peer keys.
+      await patchReaderStoreKey(storeKey, payload);
     } catch (error) {
       console.error("persist window state failed", error);
     }
@@ -122,14 +113,14 @@ function schedulePersist() {
   }, SAVE_MS);
 }
 
-export async function initWindowState(store: Store, options: WindowStateOptions = {}) {
-  storeRef = store;
+export async function initWindowState(options: WindowStateOptions = {}) {
   storeKey = options.key ?? STORE_KEY_READER_WINDOW;
   minWidth = options.minWidth ?? 720;
   minHeight = options.minHeight ?? 480;
   // Geometry is restored on the Rust side before the window is shown.
   try {
-    const saved = await store.get<unknown>(storeKey);
+    const root = inTauri() ? await readReaderStore() : null;
+    const saved = root?.[storeKey];
     if (isState(saved)) {
       const clamped = clampState(saved);
       normal = {
