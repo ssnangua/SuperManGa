@@ -470,6 +470,18 @@ const historyMenuWidthPx = computed(() => {
   return Math.max(HISTORY_MENU_MIN_PX, Math.ceil(Math.max(rowsW, clearW) + scrollW));
 });
 
+/** Frozen after the submenu lays out so removing a long name cannot shrink the menu under the pointer. */
+const historyMenuShownWidthPx = ref(0);
+let historyMenuWidthSeq = 0;
+let historyMenuWidthSettled = false;
+let clampMenusRun = 0;
+
+const historyMenuDisplayWidthPx = computed(() =>
+  historyOpen.value && historyMenuShownWidthPx.value > 0
+    ? historyMenuShownWidthPx.value
+    : historyMenuWidthPx.value,
+);
+
 function historyItemKey(index: number): string {
   return history.value[index]?.path ?? String(index);
 }
@@ -679,6 +691,12 @@ function toggleLanguageSub() {
   languageOpen.value = !languageOpen.value;
 }
 
+watch(historyOpen, (shown) => {
+  historyMenuWidthSeq += 1;
+  historyMenuWidthSettled = false;
+  historyMenuShownWidthPx.value = shown ? historyMenuWidthPx.value : 0;
+});
+
 watch([open, historyOpen, languageOpen, translateSub, () => history.value.length], () => {
   void clampMenus();
 });
@@ -688,7 +706,10 @@ watch(typeIconEpoch, () => {
 });
 
 async function clampMenus() {
+  const run = ++clampMenusRun;
+  const historyWidthSeq = historyMenuWidthSeq;
   await nextTick();
+  if (run !== clampMenusRun) return;
   const pad = 8;
   const menus = [...document.querySelectorAll<HTMLElement>(".menubar .app-menu")];
   for (const menu of menus) {
@@ -703,6 +724,7 @@ async function clampMenus() {
   }
   historyListMaxHeight.value = historyListWindowMax();
   await nextTick();
+  if (run !== clampMenusRun) return;
   for (const menu of menus) {
     if (!menu.classList.contains("sub")) continue;
     const host = menu.offsetParent;
@@ -722,6 +744,7 @@ async function clampMenus() {
     }
   }
   await nextTick();
+  if (run !== clampMenusRun) return;
   for (const menu of menus) {
     if (menu.getClientRects().length === 0) continue;
     const rect = menu.getBoundingClientRect();
@@ -751,6 +774,17 @@ async function clampMenus() {
     const available = Math.floor(Math.max(120, window.innerHeight - pad - rect.top));
     menu.style.maxHeight = `${available}px`;
     menu.classList.add("is-clamped");
+  }
+  if (
+    historyOpen.value &&
+    !historyMenuWidthSettled &&
+    historyWidthSeq === historyMenuWidthSeq
+  ) {
+    historyMenuShownWidthPx.value = Math.max(
+      historyMenuShownWidthPx.value,
+      historyMenuWidthPx.value,
+    );
+    historyMenuWidthSettled = true;
   }
 }
 
@@ -792,7 +826,7 @@ onBeforeUnmount(() => {
               v-show="historyOpen"
               sub
               class="history-menu"
-              :style="{ width: `${historyMenuWidthPx}px` }"
+              :style="{ width: `${historyMenuDisplayWidthPx}px` }"
             >
               <button v-if="history.length === 0" type="button" disabled>{{ t('historyEmpty') }}</button>
               <template v-else>
