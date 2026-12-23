@@ -43,8 +43,8 @@ pub const CONVERT: ToolSpec = ToolSpec {
     default_title: "Batch Convert to .cbz",
     width: 720.0,
     height: 480.0,
-    min_width: 480.0,
-    min_height: 320.0,
+    min_width: 600.0,
+    min_height: 400.0,
 };
 
 /// Registry for CLI parsing and future tools (bookshelf, …).

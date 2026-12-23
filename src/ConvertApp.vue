@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
 import AppButton from "./components/AppButton.vue";
 import AppInput from "./components/AppInput.vue";
 import AppModal from "./components/AppModal.vue";
@@ -40,6 +41,7 @@ type ConvertPrefs = {
   encryptPassword: string;
   passwordBookEnabled: boolean;
   alwaysOnTop: boolean;
+  recursiveSubdirs: boolean;
 };
 
 type ConvertPhase =
@@ -91,6 +93,7 @@ const encryptPassword = ref("");
 const encryptInput = ref<{ focus: () => void; select: () => void } | null>(null);
 const passwordBookEnabled = ref(true);
 const alwaysOnTop = ref(true);
+const recursiveSubdirs = ref(false);
 const passwordBookOpen = ref(false);
 const settingsOpen = ref(false);
 const settingsPane = ref<HTMLElement | null>(null);
@@ -129,6 +132,7 @@ function convertPrefsPayload(): ConvertPrefs {
     encryptPassword: encryptPassword.value,
     passwordBookEnabled: passwordBookEnabled.value,
     alwaysOnTop: alwaysOnTop.value,
+    recursiveSubdirs: recursiveSubdirs.value,
   };
 }
 
@@ -322,6 +326,7 @@ function readConvertPrefs(value: unknown): Partial<ConvertPrefs> | null {
     next.passwordBookEnabled = raw.passwordBookEnabled;
   }
   if (typeof raw.alwaysOnTop === "boolean") next.alwaysOnTop = raw.alwaysOnTop;
+  if (typeof raw.recursiveSubdirs === "boolean") next.recursiveSubdirs = raw.recursiveSubdirs;
   return next;
 }
 
@@ -348,7 +353,15 @@ function scheduleSaveConvertPrefs() {
 function bindConvertPrefsUserWatch() {
   stopConvertPrefsWatch?.();
   stopConvertPrefsWatch = watch(
-    [pdfRasterize, deleteSource, encryptEnabled, encryptPassword, passwordBookEnabled, alwaysOnTop],
+    [
+      pdfRasterize,
+      deleteSource,
+      encryptEnabled,
+      encryptPassword,
+      passwordBookEnabled,
+      alwaysOnTop,
+      recursiveSubdirs,
+    ],
     () => {
       scheduleSaveConvertPrefs();
     },
@@ -379,6 +392,9 @@ async function hydrateUi() {
         if (typeof prefs.alwaysOnTop === "boolean") {
           alwaysOnTop.value = prefs.alwaysOnTop;
         }
+        if (typeof prefs.recursiveSubdirs === "boolean") {
+          recursiveSubdirs.value = prefs.recursiveSubdirs;
+        }
         await nextTick();
       }
     }
@@ -406,7 +422,7 @@ async function persistPasswordBookEntry(password: string) {
   );
 }
 
-const CONVERT_EXTS = new Set([
+const CONVERT_EXTS = [
   "zip",
   "cbr",
   "rar",
@@ -416,7 +432,8 @@ const CONVERT_EXTS = new Set([
   "mobi",
   "azw3",
   "azw",
-]);
+] as const;
+const CONVERT_EXT_SET = new Set<string>(CONVERT_EXTS);
 
 function pathExt(path: string) {
   const name = fileName(path);
@@ -426,7 +443,52 @@ function pathExt(path: string) {
 }
 
 function isConvertiblePath(path: string) {
-  return CONVERT_EXTS.has(pathExt(path));
+  return CONVERT_EXT_SET.has(pathExt(path));
+}
+
+let pickingSources = false;
+
+async function enqueueCollectedPaths(paths: string[]) {
+  if (!paths.length) return;
+  try {
+    const collected = await invoke<string[]>("list_convert_sources", {
+      paths,
+      recursive: recursiveSubdirs.value,
+    });
+    enqueuePaths(collected);
+  } catch {
+    enqueuePaths(paths);
+  }
+}
+
+async function pickConvertFiles() {
+  if (pickingSources || passwordOpen.value) return;
+  pickingSources = true;
+  try {
+    const selected = await open({
+      multiple: true,
+      filters: [{ name: "Comic", extensions: [...CONVERT_EXTS] }],
+    });
+    if (Array.isArray(selected)) enqueuePaths(selected);
+    else if (typeof selected === "string") enqueuePaths([selected]);
+  } catch {
+    // Dialog cancelled or unavailable outside Tauri.
+  } finally {
+    pickingSources = false;
+  }
+}
+
+async function pickConvertDirectory() {
+  if (pickingSources || passwordOpen.value) return;
+  pickingSources = true;
+  try {
+    const selected = await open({ directory: true, multiple: false });
+    if (typeof selected === "string") await enqueueCollectedPaths([selected]);
+  } catch {
+    // Dialog cancelled or unavailable outside Tauri.
+  } finally {
+    pickingSources = false;
+  }
 }
 
 function enqueuePaths(paths: string[]) {
@@ -693,8 +755,8 @@ onMounted(async () => {
   await hydrateUi();
   await initWindowState({
     key: STORE_KEY_CONVERT_WINDOW,
-    minWidth: 480,
-    minHeight: 320,
+    minWidth: 600,
+    minHeight: 400,
   });
   // Watch only after restore — open/close with no edits must not touch disk.
   bindConvertPrefsUserWatch();
@@ -737,7 +799,7 @@ onMounted(async () => {
     }
     if (event.payload.type === "drop") {
       dropActive.value = false;
-      enqueuePaths(event.payload.paths ?? []);
+      void enqueueCollectedPaths(event.payload.paths ?? []);
     }
   });
   let closeFlushed = false;
@@ -810,6 +872,30 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="convert-app">
+    <header class="convert-bar convert-bar--top">
+      <div class="convert-bar-left">
+        <AppButton type="primary" :disabled="passwordOpen" @click="pickConvertFiles">
+          {{ t("convertSelectFiles") }}
+        </AppButton>
+        <AppButton plain :disabled="passwordOpen" @click="pickConvertDirectory">
+          {{ t("convertSelectDirectory") }}
+        </AppButton>
+        <label class="convert-bar-switch">
+          <AppSwitch
+            v-model="recursiveSubdirs"
+            size="sm"
+            :aria-label="t('convertRecursiveSubdirs')"
+          />
+          <span>{{ t("convertRecursiveSubdirs") }}</span>
+        </label>
+      </div>
+      <div class="convert-bar-right">
+        <label class="convert-bar-switch">
+          <AppSwitch v-model="alwaysOnTop" size="sm" :aria-label="t('convertAlwaysOnTop')" />
+          <span>{{ t("convertAlwaysOnTop") }}</span>
+        </label>
+      </div>
+    </header>
     <div class="convert-list-wrap">
       <template v-if="items.length">
         <div
@@ -855,16 +941,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <footer class="convert-bar">
-      <div class="convert-bar-left">
-        <AppButton plain icon="setting" @click="settingsOpen = true">
-          {{ t("settings") }}
-        </AppButton>
-        <label class="convert-always-on-top">
-          <AppSwitch v-model="alwaysOnTop" size="sm" :aria-label="t('convertAlwaysOnTop')" />
-          <span>{{ t("convertAlwaysOnTop") }}</span>
-        </label>
-      </div>
+    <footer class="convert-bar convert-bar--bottom">
+      <AppButton plain icon="setting" @click="settingsOpen = true">
+        {{ t("settings") }}
+      </AppButton>
       <AppButton
         plain
         type="warning"
@@ -1133,21 +1213,40 @@ body,
   justify-content: space-between;
   gap: 12px;
   padding: 8px 12px;
-  border-top: 1px solid var(--line);
   background: var(--chrome);
-  overflow: hidden;
 }
 
-.convert-bar-left {
+.convert-bar--top {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+
+.convert-bar--bottom {
+  justify-content: space-between;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+}
+
+.convert-bar-left,
+.convert-bar-right {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 12px;
   min-width: 0;
-  flex: 1 1 auto;
 }
 
-.convert-always-on-top {
+.convert-bar-left {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.convert-bar-right {
+  flex: 0 0 auto;
+}
+
+.convert-bar-switch {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1159,7 +1258,7 @@ body,
   white-space: nowrap;
 }
 
-.convert-bar > .app-button {
+.convert-bar .app-button {
   flex: 0 0 auto;
 }
 

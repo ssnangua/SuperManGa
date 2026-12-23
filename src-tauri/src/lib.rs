@@ -175,6 +175,7 @@ pub fn run() {
             convert::window::open_convert_window,
             convert::window::sync_convert_window_ui,
             convert::convert_one_to_cbz,
+            convert::list_convert_sources,
             commands::open_path,
             commands::try_archive_passwords,
             commands::start_measure,

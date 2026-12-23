@@ -260,8 +260,30 @@ fn boot_inject_script(prefs: &BootPrefs) -> String {
         boot["locale"] = json!(locale);
     }
     // serde_json produces safe JS object literals for our hex/theme/locale strings.
+    // Convert/log windows inject this as an initialization script, which WebView2
+    // runs after the global object exists but before `<html>` is parsed.
     format!(
-        r#"(function(){{var boot={boot};window.__SUPERMANGA_BOOT__=boot;var light=boot.theme==="light";var canvas=light?boot.themeBackgroundColors.light:boot.themeBackgroundColors.dark;document.documentElement.classList.toggle("theme-light",light);document.documentElement.style.colorScheme=boot.theme;document.documentElement.style.background=canvas;if(boot.locale)document.documentElement.lang=boot.locale;if(window.__SUPERMANGA_APPLY_BOOT_LOCALE__)window.__SUPERMANGA_APPLY_BOOT_LOCALE__();}})();"#,
+        r#"(function(){{
+var boot={boot};
+window.__SUPERMANGA_BOOT__=boot;
+function applyBootChrome(){{
+var root=document.documentElement;
+if(!root)return false;
+var light=boot.theme==="light";
+var canvas=light?boot.themeBackgroundColors.light:boot.themeBackgroundColors.dark;
+root.classList.toggle("theme-light",light);
+root.style.colorScheme=boot.theme;
+root.style.background=canvas;
+if(boot.locale)root.lang=boot.locale;
+if(window.__SUPERMANGA_APPLY_BOOT_LOCALE__)window.__SUPERMANGA_APPLY_BOOT_LOCALE__();
+return true;
+}}
+if(applyBootChrome())return;
+var observer=new MutationObserver(function(){{
+if(applyBootChrome())observer.disconnect();
+}});
+observer.observe(document,{{childList:true}});
+}})();"#,
         boot = boot
     )
 }

@@ -657,10 +657,10 @@ sequenceDiagram
 
 与阅读器会话独立：菜单「工具 → 批量转换为 .cbz」打开**独立 OS 进程**，且为**全局单例**（不嵌在阅读器里，也不同于按 owner 的 `log-{owner}`）。阅读器调用 `open_convert_window` → `tool_process::open`；宿主为 `SuperManGa --tool-convert`（互斥 / flock + 唤醒 IPC）。同一套 `tool_process` 注册表预留给日后的书架宿主。UI：`convert.html` / `ConvertApp.vue`；打包逻辑在 Rust `convert/`。
 
-- 拖入队列后串行转为同目录 `.cbz`（已是 CBZ 则跳过；未加密 ZIP 改后缀或复制；加密 ZIP / RAR / CBR / 7z / PDF / 电子书则抽图后打包，**保留压缩包内目录结构**）。
+- 拖入或经顶栏选择文件 / 文件夹后加入队列，串行转为同目录 `.cbz`（已是 CBZ 则跳过；未加密 ZIP 改后缀或复制；加密 ZIP / RAR / CBR / 7z / PDF / 电子书则抽图后打包，**保留压缩包内目录结构**）。选文件夹或拖入文件夹时，仅收录可转换扩展名；「读取子文件夹」默认关，开启后才进入子文件夹。
 - 打包默认 **Store**（图片已压缩，避免二次 Deflate）。
 - 队列为 flex 行：文件名占剩余宽度并可换行；状态列按文案/图标收缩对齐（非固定百分比）。
-- 底栏：设置、窗口置顶（`alwaysOnTop`，默认开）、清空（`clean` 图标，悬停 warning）。转换选项在设置弹层：启用密码本（与阅读器共用列表，启用开关独立，默认开；可打开密码本管理）、PDF 栅格化、加密 .cbz（AES-256，默认关；开启后才显示密码框）、转换后移入回收站。配置写入 `reader.json` 的 `convert` 键。
+- 顶栏左侧：选择文件（primary）、选择文件夹、读取子文件夹（`recursiveSubdirs`，默认关）。顶栏右侧：窗口置顶（`alwaysOnTop`，默认开）。底栏左侧：设置。底栏右侧：清空（`clean` 图标，悬停 warning）。转换选项在设置弹层：启用密码本（与阅读器共用列表，启用开关独立，默认开；可打开密码本管理）、PDF 栅格化、加密 .cbz（AES-256，默认关；开启后才显示密码框）、转换后移入回收站。配置写入 `reader.json` 的 `convert` 键。
 - 源文件加密时先试密码本（进度写入该行状态文案），失败再暂停队列弹密码框（可勾选加入密码本）；进度事件 `convert-progress`（UI 显示百分比）。
 - 日志窗（`log.html` / `LogApp.vue`）清空按钮同为 `clean` 图标 + 悬停 warning。
 

@@ -4,6 +4,7 @@ mod job;
 mod pack;
 pub(crate) mod window;
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -86,6 +87,89 @@ fn err_no_images(locale: &str) -> String {
 
 fn convert_root(app: &AppHandle) -> Result<PathBuf, String> {
     app_cache::subdir(app, DIR_CONVERT)
+}
+
+const CONVERT_SOURCE_EXTS: &[&str] = &[
+    "zip", "cbr", "rar", "7z", "pdf", "epub", "mobi", "azw3", "azw",
+];
+
+fn is_convert_source(path: &Path) -> bool {
+    CONVERT_SOURCE_EXTS.contains(&extension_of(path).as_str())
+}
+
+fn hidden_name(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('.'))
+}
+
+fn collect_convert_dir(
+    dir: &Path,
+    recursive: bool,
+    out: &mut Vec<PathBuf>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    let canon = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if !seen.insert(canon) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if hidden_name(&path) {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if recursive {
+                collect_convert_dir(&path, true, out, seen);
+            }
+            continue;
+        }
+        if meta.is_file() && is_convert_source(&path) {
+            out.push(path);
+        }
+    }
+}
+
+fn collect_convert_sources(paths: Vec<String>, recursive: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    let mut seen_files = HashSet::new();
+    for raw in paths {
+        let path = PathBuf::from(raw.trim());
+        if path.as_os_str().is_empty() {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            collect_convert_dir(&path, recursive, &mut out, &mut seen_dirs);
+            continue;
+        }
+        if meta.is_file() && is_convert_source(&path) {
+            out.push(path);
+        }
+    }
+    let mut unique = Vec::new();
+    for path in out {
+        let key = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if seen_files.insert(key) {
+            unique.push(path.to_string_lossy().into_owned());
+        }
+    }
+    unique
 }
 
 fn unique_work_dir(root: &Path) -> Result<PathBuf, String> {
@@ -626,6 +710,17 @@ fn convert_one_sync(
         "mobi" | "azw3" | "azw" => convert_mobi(app, path, &source_key, locale, delete_source, encrypt),
         _ => Err(names::tr(locale, "不支持该文件", "Unsupported file")),
     }
+}
+
+/// Expand files / folders into convertible source paths for the convert queue.
+#[tauri::command]
+pub async fn list_convert_sources(
+    paths: Vec<String>,
+    recursive: bool,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || collect_convert_sources(paths, recursive))
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
